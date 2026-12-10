@@ -1,0 +1,57 @@
+# DEMO — illustrative inputs built from public filings for teaching. Not the author's model, not a recommendation.
+# Expanse-built inputs in the STANDARD structure (30 years: revenue growth by 5-year period x operating margin
+# moving linearly from year 1 to the year-30 target; tax / capex / D&A / ΔNWC as % of revenue; FCF = NOPAT + D&A −
+# capex − ΔNWC; Gordon terminal value; WACC = CAPM). Built per frameworks/dcf.md §0 "No tab" rule.
+ticker: GOOGL
+status: expanse-built, awaiting your review (DEMO)
+as_of: 2026-12-10
+layout: standard
+horizon: 30
+currency_label: "Millions (in USD)"
+base:
+  year: 2025
+  revenue: 402836.0
+  source: "10-K filed 2026-02-05, consolidated statements of income FY2025 (sec_10-K_2026-02-05.txt:1097)"
+history:
+  peak_margin: 0.3211
+  margins: {2019: 0.2115, 2020: 0.2259, 2021: 0.3055, 2022: 0.2646, 2023: 0.2742, 2024: 0.3211, 2025: 0.3203}
+  revenue_cagr_5y: 0.1715
+  source: "expanse fundamentals GOOGL (SEC XBRL companyfacts), retrieved 2026-12-10; GAAP operating margin after SBC"
+growth_cases:
+  periods: [[1, 5], [6, 10], [11, 15], [16, 20], [21, 25], [26, 30]]
+  Highly Conservative: [0.080, 0.045, 0.035, 0.030, 0.025, 0.020]
+  Conservative:        [0.105, 0.065, 0.050, 0.040, 0.030, 0.025]
+  Base:                [0.130, 0.085, 0.065, 0.050, 0.035, 0.030]
+  Optimistic:          [0.155, 0.105, 0.080, 0.060, 0.040, 0.035]
+  Highly Optimistic:   [0.180, 0.125, 0.095, 0.070, 0.045, 0.040]
+margin_y1: 0.32
+margin_cases:
+  Highly Conservative: 0.22
+  Conservative: 0.26
+  Base: 0.29
+  Optimistic: 0.31
+  Highly Optimistic: 0.32
+paths:
+  tax: 0.19
+  # capex % revenue: AI build-out (LTM 33.9%) normalising to ~12% by year 10, then trimming slowly
+  capex_pct: [0.30, 0.27, 0.24, 0.21, 0.18, 0.16, 0.145, 0.135, 0.125, 0.12,
+              0.119, 0.118, 0.117, 0.116, 0.115, 0.114, 0.113, 0.112, 0.111, 0.110,
+              0.109, 0.108, 0.107, 0.106, 0.105, 0.105, 0.105, 0.105, 0.105, 0.105]
+  # D&A % revenue: LTM 5.9% catching up with the capex wave (6-year server life), then ~10%
+  da_pct: [0.08, 0.09, 0.10, 0.11, 0.115, 0.115, 0.115, 0.115, 0.11, 0.11,
+           0.108, 0.106, 0.104, 0.102, 0.100, 0.100, 0.100, 0.100, 0.100, 0.100,
+           0.100, 0.100, 0.100, 0.100, 0.100, 0.100, 0.100, 0.100, 0.100, 0.100]
+  # ΔNWC % revenue: ~5% of Δrevenue at ~12% growth, fading to 0 by year 30
+  nwc_pct: [0.006, 0.006, 0.006, 0.005, 0.005, 0.005, 0.004, 0.004, 0.004, 0.003,
+            0.003, 0.003, 0.003, 0.002, 0.002, 0.002, 0.002, 0.002, 0.001, 0.001,
+            0.001, 0.001, 0.001, 0.001, 0.001, 0.0, 0.0, 0.0, 0.0, 0.0]
+terminal_growth: 0.025
+wacc: {value: 0.098, rf: 0.04, beta: 1.0, market_return: 0.10, cost_of_debt: 0.045, tax: 0.19}
+balance: {debt: 126118.0, cash: 265098.0, shares: 12368.0, price: 273.98, price_multiplier: 1.0}
+rationale: >
+  DEMO, neutral inputs. Growth: Base 13% for 2027-31 sits between the 5y CAGR (17.1%) and a maturing ad market;
+  Q3-26 revenue +25% with Cloud +103% and a 567.7bn backlog (10-Q 2026-10-29) support the Optimistic cases. Cases
+  spaced 2.5pt early, narrowing to 0.5pt. Margin: year 1 32% (LTM 33.3%), year-30 Base 29%, all cases at or below
+  the FY24 peak 32.1% (no peak capitalised); Highly Conservative 22% near the FY18 trough 20.1%. Capex 30% of revenue
+  in 2027 fading to ~12% by 2036 as the AI build-out normalises (LTM 33.9%); D&A catches up from 5.9%. Tax 19% (LTM
+  effective 18.1% plus Pillar Two). CAPM: rf 4%, market 10%, beta 1.0, debt weight ~4% at market value. TGR 2.5%.

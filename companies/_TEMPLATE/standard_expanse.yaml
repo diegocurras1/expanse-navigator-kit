@@ -1,0 +1,44 @@
+# Expanse-built inputs in your STANDARD structure (30 years: revenue growth by 5-year period x operating margin
+# moving linearly from year 1 to the year-30 target; tax / capex / D&A / ΔNWC as % of revenue; FCF = NOPAT + D&A −
+# capex − ΔNWC; Gordon terminal value; WACC = your CAPM). Used when the user has no tab for the company.
+# Status stays "expanse-built" until the user reviews it or adds the user's own tab (then `expanse gsheet` takes over).
+# Build rules: frameworks/dcf.md §0 ("No tab in your sheets"). Every number needs a source in `rationale`/`history`.
+ticker: TICKER
+status: expanse-built, awaiting your review
+as_of: YYYY-MM-DD
+layout: standard
+horizon: 30
+currency_label: "Millions (in XXX)"
+base:
+  year: 2025                        # last full fiscal year; unified roll_forward.base_revenue sets the 2026E base
+  revenue: 0.0
+  source: ""
+history:
+  peak_margin: null                 # best annual operating margin in the last 10 years (same definition as the margin row)
+  margins: {}                       # {year: margin}
+  revenue_cagr_5y: null
+  source: ""
+growth_cases:                       # revenue growth by period (your spacing: ~±2.5pt per case step early, narrowing later)
+  periods: [[1, 5], [6, 10], [11, 15], [16, 20], [21, 25], [26, 30]]
+  Highly Conservative: []
+  Conservative: []
+  Base: []
+  Optimistic: []
+  Highly Optimistic: []
+margin_y1: 0.0                      # operating margin in year 1 (GAAP; SBC expensed)
+margin_cases:                       # year-30 operating margin target per case (normal competition; not above peak without evidence)
+  Highly Conservative: 0.0
+  Conservative: 0.0
+  Base: 0.0
+  Optimistic: 0.0
+  Highly Optimistic: 0.0
+paths:                              # scalars are broadcast to all 30 years; or give 30-value lists
+  tax: 0.21
+  capex_pct: 0.0
+  da_pct: 0.0
+  nwc_pct: 0.0                      # ΔNWC as % of revenue (the user fades it toward 0 by year 30; give a list to do so)
+terminal_growth: 0.025
+wacc: {value: 0.10, rf: 0.04, beta: 1.0, market_return: 0.10, cost_of_debt: 0.04, tax: 0.21}   # your CAPM conventions
+balance: {debt: 0.0, cash: 0.0, shares: 0.0, price: 0.0, price_multiplier: 1.0}
+rationale: >
+  Evidence for each case table (max 150 words): track record, guidance, SOM, margin history, reinvestment needs.

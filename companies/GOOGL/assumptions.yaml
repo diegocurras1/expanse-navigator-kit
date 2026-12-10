@@ -1,0 +1,88 @@
+# DEMO — illustrative inputs built from public filings for teaching. Not the author's model, not a recommendation.
+# GOOGL — assumptions (every input: value/anchors + source, date, type)
+# Anchors are EXACT-YEAR values for Y1, Y5, Y10, Y15 (not averages). See frameworks/dcf.md.
+# Neutral, middle-of-the-road teaching inputs. Filings: 10-K filed 2026-02-05, 10-Q filed 2026-10-29, 8-K 2026-11-24.
+
+ticker: GOOGL
+name: Alphabet Inc. (DEMO)
+as_of: 2026-12-10
+reporting_currency: USD
+sleeve: core
+variant: standard
+sbc_treatment: cash
+
+market:
+  price: {value: 273.98, source: "expanse price GOOGL (sources/price_2026-12-10.json)", date: 2026-12-10, type: reported}
+  trading_currency: USD
+  fx_trading_to_reporting: {value: 1.0, source: "USD price, USD reporting", date: 2026-12-10, type: reported}
+  shares_diluted: {value: 12368, source: "10-Q Q3-26 Note 12 diluted weighted shares (sec_10-Q_2026-10-29.txt:593)", date: 2026-09-30, type: reported}
+  net_debt: {value: -138980, source: "facts.yaml: cash 56,334 + marketable securities 208,764 - debt 126,118 (10-Q L46-47, L360); leases and non-marketable stakes excluded", date: 2026-09-30, type: calc}
+  lease_liabilities: {value: 20508, source: "10-Q L323 total operating lease liabilities (lease cost already in EBIT)", date: 2026-09-30, type: reported}
+  include_leases_in_net_debt: false
+  other_claims: {value: 25900, source: "NCI 6.9bn (10-Q L384) + mandatory convertible preferred 19.0bn liquidation preference (10-Q L48)", date: 2026-09-30, type: calc}
+
+base_year:
+  label: "LTM Q3-2026"
+  revenue: {value: 471098, source: "facts.yaml LTM revenue (10-K FY25 + 10-Q 9M26 - 9M25)", date: 2026-09-30, type: reported}
+  ebit_margin: {value: 0.3332, source: "LTM EBIT 156,976 / revenue 471,098 (facts.yaml)", date: 2026-09-30, type: calc}
+  peak_ebit_margin: {value: 0.3211, source: "FY2024, highest annual EBIT margin in 10y (expanse fundamentals)", date: 2026-12-10, type: reported}
+
+history:
+  multiple_range: [14.4, 23.0]
+  multiple_range_source: "expanse fundamentals: trailing EV/EBIT interquartile range at fiscal year-ends 2021-2025 (FY25 29.2x is the outlier)"
+
+wacc:
+  base: {value: 0.09, source: "illustrative: rf 4% + beta ~1.0 x ERP 5%; near-zero net debt so WACC ~ cost of equity", date: 2026-12-10, type: assumption}
+  adders: []
+
+drivers:
+  organic_growth:      {y1: 0.15, y5: 0.10, y10: 0.07, y15: 0.045, source: "Q3-26 revenue +25% YoY with Cloud +103% incl. TPU system sales (10-Q L681, L707); 5y CAGR 17%; backlog 567.7bn mostly Cloud (10-Q L175). Neutral fade to mature growth", date: 2026-12-10, type: assumption}
+  ebit_margin:         {y1: 0.32, y5: 0.31, y10: 0.30, y15: 0.30, source: "LTM 33.3%, FY24 peak 32.1%, 10y trough 20.1%; rising depreciation from the capex wave absorbs part of operating leverage; terminal 30% below peak", date: 2026-12-10, type: assumption}
+  da_pct_rev:          {y1: 0.08, y5: 0.12, y10: 0.11, y15: 0.10, source: "LTM depreciation 28.0bn = 5.9% of revenue (facts.yaml) lags LTM capex of 34% of revenue; depreciation catches up over the 6-year server life", date: 2026-12-10, type: assumption}
+  maint_capex_pct_rev: {y1: 0.08, y5: 0.11, y10: 0.10, y15: 0.10, source: "basis: maintenance capex ~ depreciation (replacing servers/data-centre equipment)", date: 2026-12-10, type: assumption}
+  growth_capex_pct_rev: {y1: 0.22, y5: 0.08, y10: 0.03, y15: 0.015, source: "LTM capex 159.8bn = 33.9% of revenue (facts.yaml); 9M26 capex 132.0bn vs 63.6bn (10-Q L782). Assumed to normalise as the AI build-out matures", date: 2026-12-10, type: assumption}
+  nwc_pct_delta_rev:   {y1: 0.05, y5: 0.05, y10: 0.03, y15: 0.02, source: "3y XBRL 10.7% inflated by TPU inventory build (10-Q L73); normalised 5% fading", date: 2026-12-10, type: assumption}
+  sbc_pct_rev:         {y1: 0.06, y5: 0.055, y10: 0.05, y15: 0.045, source: "LTM SBC 30.4bn = 6.5% of revenue (facts.yaml); slight scale leverage", date: 2026-12-10, type: reported}
+  cash_tax_rate:       {y1: 0.18, y5: 0.19, y10: 0.20, y15: 0.20, source: "LTM effective rate 18.1% (expanse fundamentals); drift up for OECD Pillar Two (10-K L858)", date: 2026-12-10, type: assumption}
+
+terminal:
+  growth: {value: 0.03, source: "framework: 2.5-3.0% for superior global compounders", date: 2026-12-10, type: assumption}
+  ronic: {value: 0.20, source: "illustrative: above WACC, below current returns, as competition normalises", date: 2026-12-10, type: assumption}
+
+exit:
+  metric: ebit
+  premiums:
+    - {name: secular_durability, value: 0.05, evidence: "Search + YouTube + Cloud: Services operating income 119.3bn in 9M26 (10-Q L733), Cloud backlog 560.8bn (10-Q L175)"}
+    - {name: long_runway, value: 0.05, evidence: "Cloud revenue +103% YoY in Q3-26 (10-Q L681)"}
+  discounts:
+    - {name: regulation, value: 0.05, risk: antitrust_regulation, evidence: "EC Android decision upheld, 5.2bn paid July 2026 (10-Q L703); US search remedies (10-K Item 1A)"}
+  premium_retention_y10: 0.6
+  outside_range_explanation: "Engine exit is forward EV/EBIT on year N+1; trailing range 14.4-23.0x is a sanity bound only."
+
+risks:
+  - {name: antitrust_regulation, channel: multiple, description: "Search/Android/ad-tech remedies in US and EU limit distribution deals and pricing"}
+  - {name: ai_search_disruption, channel: growth, description: "AI assistants take query share from Search, slowing Services revenue"}
+  - {name: capex_returns, channel: margin, description: "AI infrastructure spend earns lower returns; depreciation compresses margins"}
+
+scenarios:
+  bear:
+    probability: 0.25
+    narrative: "AI answer engines erode Search monetisation and the capex wave earns below-hoped returns: slower growth and lower margins."
+    overrides:
+      organic_growth: {y1: 0.11, y5: 0.06, y10: 0.04, y15: 0.03}
+      ebit_margin: {y5: 0.27, y10: 0.25, y15: 0.25}
+    risks_applied:
+      - {risk: ai_search_disruption, channel: growth}
+      - {risk: capex_returns, channel: margin}
+  base:
+    probability: 0.50
+    narrative: "Search holds, Cloud compounds off the backlog, capex normalises; margins slip modestly from the LTM level."
+  bull:
+    probability: 0.25
+    narrative: "Gemini strengthens Search and Cloud/TPU becomes a second profit engine; margins hold near the historical peak."
+    overrides:
+      organic_growth: {y1: 0.18, y5: 0.13, y10: 0.08, y15: 0.05}
+      ebit_margin: {y5: 0.32, y10: 0.32, y15: 0.32}
+
+confidence: {rating: medium, rationale: "DEMO. Large, profitable, well-documented business; uncertainty sits in AI capex returns and search disruption."}
+fx: {drift_trading_vs_eur: 0.0, rationale: "no FX view"}

@@ -1,0 +1,13 @@
+# Your portfolio (weights as fractions). The dashboard reads this file. Edit by hand or in the dashboard (Edit holdings).
+as_of: 2026-12-10
+base_currency: EUR
+cash: 1.0
+
+positions: []
+#  - {ticker: GOOGL, name: Alphabet, weight: 0.05, sleeve: core, country: United States, listing: US, sector: Interactive media}
+
+watchlist:
+  - {ticker: GOOGL, name: Alphabet (demo), sleeve: watchlist, country: United States, listing: US, sector: Interactive media,
+     reason: "DEMO company shipped with the kit (illustrative inputs, not a recommendation)", description: "Search, YouTube and Android advertising, Google Cloud and subscriptions."}
+
+candidates: []

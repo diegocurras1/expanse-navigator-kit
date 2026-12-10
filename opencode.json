@@ -1,0 +1,50 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "cio",
+  "instructions": [
+    "AGENTS.md"
+  ],
+  "formatter": false,
+  "lsp": false,
+  "permission": {
+    "edit": "allow",
+    "read": "allow",
+    "glob": "allow",
+    "grep": "allow",
+    "list": "allow",
+    "webfetch": "allow",
+    "websearch": "allow",
+    "todowrite": "allow",
+    "skill": "allow",
+    "task": "allow",
+    "bash": {
+      "*": "allow",
+      "git push*": "ask",
+      "git push -u origin main": "allow",
+      "git push origin main": "allow",
+      "git push origin --tags": "allow",
+      "git push*--force*": "deny",
+      "git push*-f *": "deny",
+      "git reset --hard*": "deny",
+      "git clean*": "deny",
+      "git rebase*": "deny",
+      "git checkout -- *": "ask",
+      "sudo *": "deny",
+      "rm -rf /*": "deny",
+      "rm -rf ~*": "deny",
+      "rm -rf ..*": "deny",
+      "rm -rf ../*": "deny",
+      "rm -rf /Users/*": "deny",
+      "curl * -X POST*": "deny",
+      "curl * --data*": "deny",
+      "curl * -d *": "deny",
+      "chmod -R *": "ask",
+      "brew *": "ask",
+      "pip install*": "ask",
+      "npm install*": "ask"
+    },
+    "external_directory": {
+      "*": "ask"
+    }
+  }
+}

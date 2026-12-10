@@ -1,0 +1,7 @@
+# Optional: your own Google-Sheets DCF workbooks (shared "anyone with the link can view").
+# `uv run expanse gsheet` downloads them and parses every 'DCF <TICKER>' tab into companies/<T>/sheet_dcf.yaml.
+# Layouts: see src/expanse/gsheet.py (standard 30-year revenue x margin, or serial 40-year RR x ROIC).
+workbooks: {}
+#  standard: {id: <google sheet id>, model: standard}
+#  serial:   {id: <google sheet id>, model: serial}
+tabmap: {Model: null}       # tab name after "DCF " -> ticker, when they differ; null = template tab

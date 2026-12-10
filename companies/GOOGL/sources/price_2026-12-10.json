@@ -1,0 +1,22 @@
+{
+  "ticker": "GOOGL",
+  "yf_symbol": "GOOGL",
+  "retrieved": "2026-12-10T17:49:26",
+  "source": "Yahoo Finance via yfinance",
+  "type": "reported",
+  "price": 273.9800109863281,
+  "price_date": "2026-12-10",
+  "currency": "USD",
+  "fx_USDEUR": 0.9254999756813049,
+  "market_cap": 3368310276096,
+  "shares_outstanding": 5888000000,
+  "enterprise_value": 3376802693120,
+  "high_52w": 408.61,
+  "low_52w": 262.73,
+  "drawdown_from_5y_high": -0.31950719211900325,
+  "trailing_pe": 14.412415,
+  "forward_pe": 17.782606,
+  "ev_ebitda": 18.202,
+  "ev_revenue": 7.168,
+  "note": "Third-party market data; verify price date. Ratios are provider-defined (type: third_party)."
+}

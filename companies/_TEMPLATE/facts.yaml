@@ -1,0 +1,26 @@
+# TICKER — verified facts for the modeler (written by the analyst from primary sources).
+# `expanse draft` uses these IN PREFERENCE to fundamentals/screenshot data. Every fact needs value + source (+ date).
+# Units: millions of reporting currency; shares in millions; rates as decimals. Omit what you don't know.
+as_of: 2026-01-01
+period: "LTM to YYYY-MM-DD"
+reporting_currency: XXX
+facts:
+  revenue:              {value: null, source: ""}
+  ebit:                 {value: null, source: ""}      # after acquired-intangible amortisation
+  ebita:                {value: null, source: ""}
+  amortisation:         {value: null, source: ""}      # acquired intangibles only
+  depreciation:         {value: null, source: ""}      # incl. right-of-use if IFRS 16
+  da_total:             {value: null, source: ""}
+  peak_ebit_margin:     {value: null, period: "", source: ""}   # highest annual EBIT margin in ~10y
+  capex_maintenance:    {value: null, source: ""}      # incl. lease principal if leases excluded from net debt
+  capex_growth:         {value: null, source: ""}
+  sbc:                  {value: null, source: ""}      # or SBC-equivalent cash cost
+  cash_tax_rate:        {value: null, source: ""}
+  nwc_pct_delta_rev:    {value: null, source: ""}      # on organic growth if acquired WC is in deal price
+  diluted_shares:       {value: null, source: ""}
+  net_debt:             {value: null, source: "", note: "state lease/pension treatment"}
+  lease_liabilities:    {value: null, source: ""}
+  other_claims:         {value: null, source: "", note: "earn-outs, minority puts, minorities, prefs"}
+  acquisitions_ev_sales: {value: null, source: "", note: "cohort evidence"}
+  acquired_growth_hist: {value: null, source: ""}      # recent average acquired growth
+  organic_growth_hist:  {value: null, source: ""}

@@ -1,0 +1,25 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+~$*
+tools/ocr
+companies/*/screenshots/.imported.json
+companies/*/sources/raw/
+research/calibration/data/
+research/gsheet/20*/
+ui/
+portfolio/jobs/
+research/calendar.json
+research/prices/
+portfolio/drift.json
+research/news.json
+ui/corner/
+/reader/
+/reader_encrypted/
+.reader_salt
+/.reader_history
+
+# personal data never committed by default (remove lines if you want them in your private repo)
+settings.local.yaml

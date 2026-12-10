@@ -1,0 +1,862 @@
+"""`expanse` command-line interface (agents call this; all maths lives here)."""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import shutil
+import sys
+from pathlib import Path
+
+import yaml
+
+from . import changelog as cl
+from . import data, portfolio
+from .excel import write_workbook
+from .io import company_dir, load_assumptions, load_quality, root
+from .quality import optionality_score, quality_score, ranking_score
+from .report import pct, render
+from .reverse_dcf import reverse_dcf
+from .scenarios import run_valuation
+
+
+def _p(obj):
+    print(json.dumps(obj, indent=2, default=str))
+
+
+def cmd_validate(args):
+    a = load_assumptions(args.ticker)
+    q = load_quality(args.ticker)
+    print(f"OK assumptions.yaml ({a.variant}, {len(a.scenarios)} scenarios, {len(a.risks)} risks)")
+    print("OK quality.yaml" if q else "WARN no quality.yaml")
+
+
+def _run_dir(ticker: str) -> Path:
+    base = company_dir(ticker) / "runs"
+    d = base / str(dt.date.today())
+    i = 2
+    while d.exists():
+        d = base / f"{dt.date.today()}_{i}"
+        i += 1
+    return d
+
+
+def cmd_run(args):
+    t = args.ticker
+    a = load_assumptions(t)
+    q = load_quality(t)
+    r = run_valuation(a)
+    rev = reverse_dcf(a) if a.variant != "holdco_nav" else None
+    Q = quality_score(q) if q else None
+    central = r.weighted["central"]["cagr_5y_eur"]
+    rank = None
+    opt = None
+    if q is not None:
+        if a.sleeve == "optionality":
+            if q.optionality:
+                opt = q.optionality.model_dump()
+                rank = optionality_score(central, q.optionality.evidence_strength, q.optionality.thesis_health)
+        else:
+            rank = ranking_score(central, Q)
+    out = _run_dir(t)
+    if args.dry:
+        print(render(a, r, Q, rank, rev, q))
+        return
+    out.mkdir(parents=True)
+    shutil.copy(company_dir(t) / "assumptions.yaml", out / "assumptions.yaml")
+    if q:
+        shutil.copy(company_dir(t) / "quality.yaml", out / "quality.yaml")
+    res = {"ticker": t, "as_of": str(a.as_of), "run_date": str(dt.date.today()), "variant": a.variant,
+           "sleeve": a.sleeve, "scenarios": r.scenarios, "weighted": r.weighted, "monte_carlo": r.monte_carlo,
+           "confidence": r.confidence, "market": r.market, "flags": r.flags, "variant_report": r.variant_report,
+           "reverse_dcf": rev, "quality_score": Q, "ranking_score": rank, "optionality": opt}
+    try:
+        from .automation import buyzone
+        res["buyzone"] = buyzone(t)
+    except Exception as e:  # noqa: BLE001
+        res["buyzone"] = {"error": str(e)[:200]}
+    (out / "results.json").write_text(json.dumps(res, indent=2, default=str))
+    (out / "report.md").write_text(render(a, r, Q, rank, rev, q))
+    write_workbook(out / "model.xlsx", a, r, q, Q, rev)
+    print(f"run saved → {out.relative_to(root())}")
+    bz = res.get("buyzone") or {}
+    if "price_for_15pct" in bz:
+        print(f"buy zone: central 12% at {bz.get('price_for_12pct')} | 15% at {bz.get('price_for_15pct')} {bz.get('currency')} (price {bz.get('price')})")
+    print(f"central 5y EUR {pct(central)} | P(>15%) {pct(r.monte_carlo.get('p_gt_hurdle_5y'), 0)} | "
+          f"Q {Q if Q is None else round(Q, 1)} | rank score {rank if rank is None else round(rank, 2)} | "
+          f"confidence {r.confidence['final']}")
+    for f in r.flags:
+        print("  " + f)
+
+
+def cmd_reverse(args):
+    _p(reverse_dcf(load_assumptions(args.ticker)))
+
+
+def cmd_quality(args):
+    q = load_quality(args.ticker)
+    if q is None:
+        sys.exit("no quality.yaml")
+    Q = quality_score(q)
+    print(f"{args.ticker}: Q = {Q:.1f}")
+    for f, s in q.factors.items():
+        print(f"  {f:20s} {s.score}")
+
+
+def cmd_edgar(args):
+    print(data.edgar_snapshot(args.ticker, company_dir(args.ticker) / "sources"))
+
+
+def cmd_price(args):
+    sym = args.symbol
+    if not sym:
+        try:
+            h = portfolio.load_holdings()
+            sym = next((p.get("yf_symbol") for p in h["positions"] + (h.get("watchlist") or []) + (h.get("candidates") or [])
+                        if p["ticker"].upper() == args.ticker.upper()), None)
+        except Exception:  # noqa: BLE001
+            sym = None
+    print(data.price_snapshot(args.ticker, company_dir(args.ticker) / "sources", sym))
+
+
+def cmd_extract(args):
+    print(data.extract_text(Path(args.file), company_dir(args.ticker) / "sources"))
+
+
+def cmd_import(args):
+    print(data.import_export(Path(args.file), company_dir(args.ticker) / "sources", args.provider))
+
+
+def cmd_changelog(args):
+    """Diff the last two runs of the same kind (unified vs unified; engine vs engine)."""
+    allr = sorted(p for p in (company_dir(args.ticker) / "runs").iterdir() if p.is_dir() and (p / "results.json").exists())
+    uni = [p for p in allr if (p / "unified.yaml").exists()]
+    eng = [p for p in allr if not (p / "unified.yaml").exists() and "_outcomes" not in p.name]
+    runs = uni if (args.engine is False and len(uni) >= 2) else eng
+    if len(runs) < 2:
+        sys.exit("need at least two runs of the same kind")
+    d = cl.diff_runs(runs[-2], runs[-1])
+    md = cl.render_changelog(d)
+    p = company_dir(args.ticker) / "changelog.md"
+    prev = p.read_text() if p.exists() else f"# {args.ticker} change log\n"
+    p.write_text(prev + "\n" + md)
+    print(md)
+
+
+def cmd_stress(args):
+    from .stress import stress
+    print("\n".join(stress(args.ticker, args.cases)))
+
+
+def cmd_fundamentals(args):
+    from . import fundamentals as F
+    p = F.build(args.ticker, company_dir(args.ticker) / "sources", Path(args.export) if args.export else None,
+                args.provider, args.scale, args.currency)
+    print(p)
+    print(F.summary(json.loads(p.read_text())))
+
+
+def cmd_draft(args):
+    from .draft import write_draft
+    p, notes, todos = write_draft(args.ticker, force=args.force, variant=args.variant, sleeve=args.sleeve,
+                                  name=args.name, reporting_currency=args.currency)
+    print(f"draft → {p.relative_to(root())}")
+    for n in notes:
+        print("  note:", n)
+    print(f"  {len(todos)} TODO judgement fields: {', '.join(todos)}")
+
+
+def cmd_apply(args):
+    from .automation import apply_rulings
+    print(apply_rulings(args.ticker, Path(args.file) if args.file else None, run=not args.no_run))
+
+
+def cmd_buyzone(args):
+    from .portfolio import latest_result
+    r = latest_result(args.ticker)
+    if r and r.get("model") == "unified":
+        _p({**r["buyzone"], "model": "unified", "run": r["run"]})
+        return
+    from .automation import buyzone
+    _p(buyzone(args.ticker))
+
+
+def cmd_monitors(args):
+    from .automation import monitors_from_redteam
+    p = monitors_from_redteam(args.ticker)
+    n = len((yaml.safe_load(p.read_text()) or {}).get("indicators", []))
+    print(f"{p.relative_to(root())}: {n} indicators")
+
+
+def cmd_report(args):
+    from .automation import generate_report
+    print(generate_report(args.tickers, args.title).relative_to(root()))
+
+
+def cmd_journal(args):
+    from .automation import journal_entry
+    print(journal_entry(args.ticker, args.action))
+
+
+def cmd_sources(args):
+    from .sources import build_sources
+    p = build_sources(args.ticker, sec=not args.no_sec)
+    m = json.loads(p.read_text())
+    docs = [i for i in m["local"] if i["kind"] == "doc"]
+    print(f"{p.relative_to(root())}: {len(docs)} local docs, {len(m['images_needing_text'])} images (need OCR/text), "
+          f"{len([f for f in m['sec_filings'] if f.get('text')])} SEC filings; latest local period {m['latest_local_period']}")
+    for f in m["sec_filings"]:
+        print("  sec:", f.get("form"), f.get("date"), f.get("text") or f.get("error") or f.get("note"))
+    from .pack import pack
+    print(f"  research pack: {pack(args.ticker).relative_to(root())}  (agents: read this first)")
+
+
+def cmd_ui(args):
+    if args.install_service or args.uninstall_service:
+        from .server import install_service, uninstall_service
+        print(install_service(args.port) if args.install_service else uninstall_service())
+        return
+    if args.serve:
+        from .server import serve
+        serve(port=args.port, open_browser=not args.no_open)
+        return
+    from .ui import build
+    p = build(open_browser=args.open)
+    print(f"UI: {p}  (open in a browser; rebuilt automatically after unified/run/rank/report/journal)")
+
+
+def cmd_holdings(args):
+    from . import holdings_io as H
+    old = H.raw()
+    if args.op == "show":
+        h = H.load()
+        for p in h["positions"]:
+            print(f"{p['ticker']:9} {p['weight']:.1%}" + (f"  (snapshot {p['weight_snapshot']:.1%})" if p.get("weight_snapshot") is not None else ""))
+        print(f"cash {float(h.get('cash') or 0):.1%} · snapshot {h.get('as_of')}" + (f" · drifted to {h['drift']['prices_as_of']}" if h.get("drift") else ""))
+        return
+    full = False
+    if args.op == "set":
+        edits = [{"ticker": t, "weight": float(w.rstrip("%")) / (100 if w.endswith("%") or float(w.rstrip("%")) > 1 else 1)}
+                 for t, w in (x.split("=", 1) for x in args.items)]
+    elif args.op == "add":
+        t, w = args.items[0], args.items[1]
+        edits = [{"ticker": t, "weight": float(w.rstrip("%")) / (100 if w.endswith("%") or float(w.rstrip("%")) > 1 else 1),
+                  "sleeve": args.sleeve, "name": args.name, "country": args.country}]
+    elif args.op == "remove":
+        edits = [{"ticker": t, "op": "remove"} for t in args.items]
+    if args.op in ("set", "add", "remove") and (args.price is not None or args.avg is not None or args.trade_note):
+        if len(edits) != 1:
+            sys.exit("--price / --avg / --trade-note apply to one name at a time")
+        edits[0].update({k: v for k, v in (("price", args.price), ("avg_cost", args.avg), ("ccy", args.ccy), ("note", args.trade_note)) if v is not None})
+    else:  # import
+        f = Path(args.items[0])
+        if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".heic"):
+            edits, bad, cash, _ = H.parse_image(f)
+        else:
+            edits, bad, cash = H.parse_text(f.read_text())
+        full = True
+        if bad:
+            print("UNMATCHED lines (fix and re-run):\n  " + "\n  ".join(bad))
+        if cash is not None and args.cash is None:
+            args.cash = cash
+    new, warn, notes = H.apply_edits(edits, as_of=args.as_of, cash=args.cash, full=full)
+    if args.normalise:
+        new = H.normalise(new)
+        warn = [w for w in warn if "sum to" not in w]
+    ch = H.diff(old, new)
+    print("Changes:\n  " + ("\n  ".join(ch) if ch else "none"))
+    for w in warn + notes:
+        print("  ! " + w)
+    if args.dry or not ch:
+        print("(dry run: nothing written)" if args.dry else "")
+        return
+    sp = H.write(new, args.reason or f"expanse holdings {args.op}", ch, edits=edits, old=old)
+    print(f"wrote portfolio/holdings.yaml + {sp.relative_to(root())}; journal and portfolio/trades.yaml updated")
+
+
+def cmd_reader(args):
+    from . import reader as RD
+    if args.rotate:
+        r = RD.rotate(args.project, publish_it=not args.no_publish)
+        print(f"Navigator rotated: {r['pages']} pages · published {r['published']}")
+        print(f"  live check: new password opens = {r['new_opens']} · old password rejected = {r['old_rejected']}")
+        print(f"  NEW PASSWORD (email this to Navigator members): {r['password']}")
+        print("  stored in the macOS Keychain (service 'expanse-reader'); next month: uv run expanse reader --rotate")
+        return
+    if args.show_password:
+        print(RD.keychain_get() or "no password in the Keychain")
+        return
+    out = RD.build()
+    n = len(list(out.rglob("*.html")))
+    print(f"Navigator Edition built: {out} ({n} pages, privacy scan clean) · preview: open {out / 'index.html'}")
+    pw = args.password
+    if args.use_keychain and not pw:
+        pw = RD.keychain_get()
+        if not pw:
+            sys.exit("no password in the Keychain yet: pass --password once (it is then stored)")
+    if pw:
+        RD.keychain_set(pw)
+        enc = RD.encrypt(pw)
+        print(f"encrypted copy: {enc} (password stored in the macOS Keychain as '{RD.KEYCHAIN}')")
+        if args.publish:
+            url = RD.publish(args.project)
+            print(f"published: {url}")
+    elif args.publish:
+        sys.exit("--publish needs --password (or --use-keychain)")
+
+
+def cmd_kit(args):
+    from . import kit as K
+    r = K.build(Path(args.out) if args.out else None, check_only=args.check)
+    print(f"kit: {r['out']} · {r['files']} files · {r['personal_tickers']} personal tickers checked")
+    if r["problems"]:
+        print(f"PRIVACY SCAN FAILED ({len(r['problems'])}):")
+        for p in r["problems"][:60]:
+            print("  " + p)
+        sys.exit(1)
+    print("privacy scan clean")
+
+
+def cmd_corner(args):
+    from .corner import build
+    r = build(args.month)
+    print(f"Portfolio Corner {r['month']}: {r.get('dir')}/corner.md · {len(r.get('charts') or [])} charts · "
+          f"{len(r['trades'])} trades · watchlist +{len(r['watch_added'])}/-{len(r['watch_removed'])}")
+    for c in r.get("charts") or []:
+        print("  " + c)
+
+
+def cmd_news(args):
+    from .news import fetch
+    d = fetch(force=args.force, tickers=[company_dir(t).name for t in args.tickers] or None)
+    from collections import Counter
+    c = Counter(x["level"] for x in d["items"])
+    print(f"news {d['date']}: {len(d['items'])} items (High {c.get('High', 0)}, Medium {c.get('Medium', 0)}, noise {c.get('Noise', 0)})"
+          + (f"; source errors: {len(d['errors'])}" if d.get("errors") else ""))
+    for x in [x for x in d["items"] if x["level"] == "High" and (not args.tickers or x["ticker"] in {company_dir(t).name for t in args.tickers})][:args.n]:
+        print(f"  {x['date']}  {x['ticker']:8} {x['event'][:30]:30} {x['title'][:90]}")
+
+
+def cmd_backup(args):
+    from . import backup as B
+    if args.install:
+        print(B.install())
+    elif args.uninstall:
+        print(B.uninstall())
+    elif args.now:
+        B.now(scheduled=args.scheduled)
+    elif args.tag:
+        print(B.tag(args.tag))
+    else:
+        print(B.status())
+
+
+def cmd_calendar(args):
+    from .extras import fetch_calendar, upcoming
+    d = fetch_calendar(force=args.force)
+    print(f"calendar {d['date']}: {sum(1 for x in d['names'].values() if x.get('earnings'))}/{len(d['names'])} names with a date")
+    for x in upcoming(args.days):
+        print(f"  {x['date']}  {x['ticker']}  ({x['in_days']:+d}d)")
+
+
+def cmd_pstress(args_):
+    from .extras import stress_all
+    r = stress_all()
+    for k, sc in r["scenarios"].items():
+        print(f"{sc['label']:42} value {sc['value_move']:+.1%} | 5y {sc['d5_0']:.1%} -> {sc['d5_1']:.1%} (core+satellite, {sc['covered_weight']:.0%} of portfolio)")
+
+
+def cmd_decide(args):
+    """expanse decide T <decision> "name" ["name" …]   (the older order  T "name" <decision>  is also accepted)."""
+    from .decide import decide
+    dec_words = ("accepted", "rejected", "reset")
+    parts = list(args.rest)
+    decision = next((x for x in parts if x in dec_words), None)
+    names = [x for x in parts if x not in dec_words]
+    if decision is None or not names:
+        sys.exit("usage: expanse decide TICKER accepted|rejected|reset \"item name\" [\"item 2\" …]")
+    for nm_ in names:
+        print(decide(args.ticker, nm_, decision, args.note))
+    if not args.no_rerun:
+        from . import refresh as R
+        lines = R.rerun(company_dir(args.ticker).name)
+        for line in lines:
+            print(line)
+        if any("-> exit" in ln and not ln.rstrip().endswith("exit 0") for ln in lines):
+            sys.exit("decision recorded, but the model rerun failed (see the log above)")
+
+
+def cmd_refresh(args):
+    """Latest price -> model facts -> rerun unified (+ outcomes, + engine with --engine). One UI rebuild at the end."""
+    from . import refresh as R
+    ts = R.tickers_all() if args.all or not args.tickers else [company_dir(t).name for t in args.tickers]
+    for t in ts:
+        try:
+            lg = R.refresh_price(t)
+        except Exception as e:  # noqa: BLE001
+            print(f"{t}: price refresh failed: {e}"); continue
+        print(f"{t}: {lg.get('price')} ({lg.get('date')}) " + "; ".join(lg["written"]) + ("" if not lg["skipped"] else "  SKIPPED: " + "; ".join(lg["skipped"])))
+        if lg["written"] and not args.no_rerun:
+            for line in R.rerun(t, engine=args.engine):
+                print("  " + line)
+        sys.stdout.flush()
+    if args.all or not args.tickers:
+        from .extras import fetch_calendar, stress_all
+        try:
+            from .analytics import perf
+            perf(force=True)
+            from .holdings_io import load
+            d = (load().get("drift") or {})
+            print(f"weights drifted to prices of {d.get('prices_as_of')} (snapshot {d.get('snapshot_as_of')}); performance updated")
+        except Exception as e:  # noqa: BLE001
+            print(f"drift/performance failed: {e}")
+        try:
+            from .news import fetch as _nf
+            _nf(force=True); print("news updated")
+        except Exception as e:  # noqa: BLE001
+            print(f"news failed: {e}")
+        try:
+            fetch_calendar(force=True); print("calendar updated")
+        except Exception as e:  # noqa: BLE001
+            print(f"calendar failed: {e}")
+        stress_all(); print("stress updated")
+
+
+def cmd_outcomes(args):
+    from . import outcomes as O
+    if args.sleeve:
+        r = O.sleeve()
+        if "expected_payoff" not in r:
+            print("no outcome trees yet"); return
+        print(f"Optionality basket ({r['covered_weight']:.1%} of {r['total_weight']:.1%} modelled): prob-weighted 10y {r['cagr_10y_eur']:.1%}/yr, "
+              f"P(basket >= 15%/yr) {r['p_basket_ge_hurdle']:.0%}, P(loss > 50%) {r['p_basket_loss_gt_50']:.0%}, "
+              f"breakouts needed {r['breakouts_needed']} {r.get('breakouts_needed_names') or ''}")
+        for n in sorted([n for n in r["names"] if n.get("res")], key=lambda n: n["rank"]):
+            x = n["res"]
+            print(f"  {n['rank']}. {n['ticker']:6} score {n['rank_score']:5.1f}  10y {x['cagr_10y_eur']:6.1%}  breakout {x['breakout_payoff']:5.1f}x @ {x['breakout_probability']:.0%}"
+                  f"  implied-for-15% {('%.0f%%' % (100 * x['implied_breakout_p_for_hurdle'])) if x['implied_breakout_p_for_hurdle'] is not None else 'n/a'}"
+                  f"  P(-50%) {x['p_loss_gt_50']:.0%}")
+        return
+    for t in args.tickers:
+        r = O.run(company_dir(t).name, write=not args.dry)
+        print(O.report_md(r).split("## breakout")[0])
+        if r.get("run_dir"):
+            print(f"-> {r['run_dir']}")
+
+
+def cmd_fit(args):
+    from .analytics import fit
+    f = fit(args.ticker, args.weight, args.fund)
+    m, b, a = f["metrics"], f["before"], f["after"]
+    print(f"{f['candidate']['ticker']}: add at {f['weight']:.1%} (now {f['current_weight']:.1%}), funded from {f['fund']}")
+    print(f"  candidate: the user 5y {pct(m.get('user5'))} / LR {pct(m.get('userLR'))} | CIO {pct(m.get('cio5'))} / {pct(m.get('cioLR'))} | engine {pct(m.get('eng5'))} | Q {m.get('q')}")
+    for k in ("user5", "cio5", "eng5", "q", "top5", "hhi_eff_n"):
+        x0, x1 = b.get(k), a.get(k)
+        fmt = (lambda v: f"{v:.1f}") if k in ("q", "hhi_eff_n") else pct
+        print(f"  portfolio {k:10}: {fmt(x0) if x0 is not None else 'n/a'} -> {fmt(x1) if x1 is not None else 'n/a'}")
+    for kind, t in f["signals"]:
+        print(f"  [{kind}] {t}")
+
+
+def cmd_builds(args):
+    from .analytics import builds, suggest_builds
+    if args.suggest:
+        for p in suggest_builds():
+            print("wrote", p.relative_to(root()))
+    for b in builds():
+        s = b["stats"]
+        print(f"{b['name']:28} the user 5y {pct(s.get('user5'))} | CIO {pct(s.get('cio5'))} | engine {pct(s.get('eng5'))} | Q {s.get('q') or 0:.1f} | top-5 {pct(s.get('top5'))} | eff-N {s.get('hhi_eff_n'):.1f}")
+
+
+def cmd_perf(args):
+    from .analytics import perf
+    d = perf(force=args.force)
+    for k, w in d["windows"].items():
+        print(f"{k:4} portfolio {pct(w['portfolio'])} | S&P 500 {pct(w['S&P 500'])} | NDX {pct(w['Nasdaq-100'])} | coverage {pct(w['coverage'], 0)}")
+    if d.get("missing"):
+        print("no history:", ", ".join(d["missing"]))
+
+
+def cmd_pack(args):
+    from .pack import pack
+    for t in args.tickers:
+        print(pack(t).relative_to(root()))
+
+
+def cmd_screenshot(args):
+    from . import fundamentals as F
+    from .screens import folder_images, mark_imported, screenshot_folder, screenshots_to_csv
+    imgs = [Path(x).expanduser() for x in args.images] if args.images else folder_images(args.ticker)
+    if not imgs:
+        sys.exit(f"no images: put screenshots in {screenshot_folder(args.ticker).relative_to(root())}/ or pass file paths")
+    print(f"{len(imgs)} screenshot(s) from {screenshot_folder(args.ticker).relative_to(root()) if not args.images else 'arguments'}")
+    out, qa, issues = screenshots_to_csv(args.ticker, imgs, args.provider)
+    if not args.images:
+        mark_imported(args.ticker, imgs, out)
+    print(f"table → {out.relative_to(root())}\nQA    → {qa.relative_to(root())} ({len(issues)} cross-check issues)")
+    print(qa.read_text().split("## Canonical")[1][:600])
+    if not args.no_fundamentals:
+        p = F.build(args.ticker, company_dir(args.ticker) / "sources", out, args.provider, 1.0, args.currency)
+        print(F.summary(json.loads(p.read_text())))
+
+
+def cmd_fetch(args):
+    from .sources import fetch
+    for u in args.urls:
+        try:
+            p = fetch(u, args.ticker, args.name if len(args.urls) == 1 else None)
+            print(f"{p.relative_to(root())}  ({p.stat().st_size // 1024} KB text)")
+        except Exception as e:  # noqa: BLE001
+            print(f"FAILED {u}: {str(e)[:160]} → drop the file into your local notes folder or companies/<T>/screenshots/")
+
+
+def cmd_ocr(args):
+    from .sources import ocr
+    print(ocr(Path(args.image), args.ticker))
+
+
+def cmd_rank(args):
+    h = portfolio.load_holdings()
+    rk = portfolio.build_rankings(h)
+    if args.json:
+        _p(rk)
+        return
+    print("## Core / satellite (ranking score = central 5y EUR CAGR + 0.1×(Q−80); model = unified if run, else engine)")
+    print("| # | Ticker | Sleeve | Wt | 5y (the user unified) | Long-run | CIO 5y | CIO long-run | Engine 5y | P(>15%) | Q | Score | Conf |\n"
+          "|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for r in rk["core_satellite"]:
+        cio5 = pct(r.get('cio_5y_eur')) if r.get('cio_5y_eur') is not None else "="
+        ciolr = pct(r.get('cio_long_run_eur')) if r.get('cio_long_run_eur') is not None else "="
+        print(f"| {r['rank']} | {r['ticker']} | {r['sleeve']} | {r['weight']:.1%} | {pct(r['central_5y_eur'])} | "
+              f"{pct(r.get('long_run_eur'))} | {cio5} | {ciolr} | {pct(r.get('engine_5y_eur'))} | "
+              f"{pct(r['p_gt_15'], 0)} | {r['quality']:.0f} | {r['score']:.2f} | {r['confidence']} |")
+    print("\nRanking uses your unified 5y (your inputs decide). CIO = with my proposed changes; '=' means no proposals.")
+    print("\n## Optionality (ranked separately; never a funding source unless thesis broken)")
+    print("Decision model = outcome tree (10y). Score = evidence 40% + thesis health 30% + payoff 30%.")
+    print("| # | Ticker | Wt | Outcome-tree 10y | Breakout payoff | Implied P(breakout) for 15% | P(-50%) | Thesis | Score | DCF 5y (ref) |\n|---|---|---|---|---|---|---|---|---|---|")
+    for r in rk["optionality"]:
+        ib = r.get("implied_breakout_p")
+        print(f"| {r['rank']} | {r['ticker']} | {r['weight']:.1%} | {pct(r.get('outcome_10y_eur'))} | "
+              f"{(str(round(r['breakout_payoff'], 1)) + 'x') if r.get('breakout_payoff') else '—'} | {pct(ib, 0) if ib is not None else 'n/a'} | "
+              f"{pct(r.get('p_loss_gt_50'), 0)} | {r.get('thesis_health') or r['thesis_status']} | {r['score']:.1f} | {pct(r.get("dcf_5y_eur"))} |")
+    if rk["unranked"]:
+        print(f"\nUnranked (no engine run yet): {', '.join(rk['unranked'])}")
+
+
+def cmd_portfolio(args):
+    h = portfolio.load_holdings()
+    rk = portfolio.build_rankings(h)
+    _p({"exposures": portfolio.exposures(h), "guidance_flags": portfolio.guidance_flags(h, rk),
+        "deployment": portfolio.deployment(h, rk)})
+
+
+def cmd_switch(args):
+    rk = portfolio.build_rankings(portfolio.load_holdings())
+    _p(portfolio.switch_test(rk, args.holding, args.candidate_cagr, args.thesis_break))
+
+
+def cmd_new(args):
+    src = root() / "companies" / "_TEMPLATE"
+    dst = company_dir(args.ticker)
+    if dst.exists():
+        print(f"{dst} exists (kept)")
+    else:
+        shutil.copytree(src, dst)
+        for f in dst.rglob("*.*"):
+            if f.suffix in (".yaml", ".md"):
+                f.write_text(f.read_text().replace("TICKER", args.ticker.upper()))
+        print(dst)
+    # register in holdings.yaml (watchlist) if unknown, and verify the price feed. /dd asks the user whether a new name
+    # is a holding; if so, move it to positions with its weight.
+    hp = root() / "portfolio" / "holdings.yaml"
+    h = yaml.safe_load(hp.read_text())
+    known = {p["ticker"].upper() for p in h["positions"] + (h.get("watchlist") or []) + (h.get("candidates") or [])}
+    if args.ticker.upper() not in known:
+        if not args.sleeve:
+            sys.exit("new ticker: pass --sleeve (and --symbol if not a plain US ticker) to register it on the watchlist")
+        line = (f"  - {{ticker: {args.ticker.upper()}, yf_symbol: {args.symbol or args.ticker.upper()}, "
+                f"name: \"{args.name or args.ticker.upper()}\", sleeve: {args.sleeve}, "
+                f"reason: \"added by expanse new {dt.date.today()}\"}}\n")
+        txt = hp.read_text()
+        if "watchlist:" not in txt:
+            txt = txt.rstrip("\n") + "\n\nwatchlist:\n"
+        i = txt.find("watchlist:")
+        j = txt.find("\n\n", i)
+        j = len(txt) if j < 0 else j
+        txt = txt[:j].rstrip("\n") + "\n" + line.rstrip("\n") + txt[j:]
+        hp.write_text(txt)
+        print(f"registered {args.ticker.upper()} in portfolio/holdings.yaml watchlist")
+    try:
+        p = data.price_snapshot(args.ticker, dst / "sources", args.symbol or next(
+            (q.get("yf_symbol") for q in yaml.safe_load(hp.read_text())["positions"] + (yaml.safe_load(hp.read_text()).get("watchlist") or []) + (yaml.safe_load(hp.read_text()).get("candidates") or [])
+             if q["ticker"].upper() == args.ticker.upper()), None))
+        j = json.loads(p.read_text())
+        print(f"price check: {j.get('price')} {j.get('currency')} ({j.get('price_date')})" if j.get("price")
+              else "WARNING: no price returned: fix yf_symbol in holdings.yaml")
+    except Exception as e:  # noqa: BLE001
+        print("WARNING price check failed:", str(e)[:150])
+
+
+def _shots_ok(d):
+    from .screens import IMG_EXT
+    sd = d / "screenshots"
+    imgs = [p for p in sd.rglob("*") if p.suffix.lower() in IMG_EXT] if sd.exists() else []
+    if not imgs:
+        return True  # nothing to import
+    st = sd / ".imported.json"
+    if not st.exists():
+        return False
+    seen = json.loads(st.read_text()).get("files", {})
+    return all(seen.get(str(p.relative_to(sd))) == p.stat().st_mtime for p in imgs)
+
+
+STEPS = [("screenshots", _shots_ok),
+         ("sources", lambda d: (d / "sources" / "manifest.json").exists()),
+         ("fundamentals", lambda d: any((d / "sources").glob("fundamentals_*.json"))),
+         ("price", lambda d: any((d / "sources").glob("price_*.json"))),
+         ("research", lambda d: (d / "research.md").exists()),
+         ("quality", lambda d: (d / "quality.yaml").exists() and "text: \"\"" not in (d / "quality.yaml").read_text()),
+         ("redteam_phase1", lambda d: (d / "redteam.md").exists()),
+         ("bull_phase1", lambda d: (d / "bullcase.md").exists()),
+         ("assumptions", lambda d: (d / "assumptions.yaml").exists() and "TODO" not in (d / "assumptions.yaml").read_text()
+          and "Company name" not in (d / "assumptions.yaml").read_text()),
+         ("run", lambda d: (d / "runs").exists() and any((d / "runs").glob("*/results.json"))),
+         ("redteam_phase2", lambda d: (d / "redteam.md").exists() and "Phase 2" in (d / "redteam.md").read_text()),
+         ("bull_phase2", lambda d: (d / "bullcase.md").exists() and "Phase 2" in (d / "bullcase.md").read_text()),
+         ("rulings", lambda d: any(d.glob("rulings_*.md"))),
+         ("monitors", lambda d: (d / "monitors.yaml").exists() and "name: \"\"" not in (d / "monitors.yaml").read_text()),
+         ("thesis", lambda d: (d / "thesis.md").exists() and "2026-01-01" not in (d / "thesis.md").read_text())]
+
+
+def cmd_status(args):
+    tickers = args.tickers or sorted(p.name for p in (root() / "companies").iterdir() if p.is_dir() and not p.name.startswith("_"))
+    print("| Ticker | " + " | ".join(s for s, _ in STEPS) + " | next |")
+    print("|---|" + "---|" * (len(STEPS) + 1))
+    for t in tickers:
+        d = company_dir(t)
+        marks = [bool(fn(d)) if d.exists() else False for _, fn in STEPS]
+        nxt = next((s for (s, _), m in zip(STEPS, marks) if not m), "done")
+        print(f"| {t} | " + " | ".join("✓" if m else "·" for m in marks) + f" | {nxt} |")
+
+
+def cmd_gsheet(args):
+    from . import gsheet
+    files = {}
+    if args.file:
+        files[args.book] = Path(args.file)
+    res = gsheet.run(args.tickers, all_tabs=args.all, files=files or None, write=not args.no_write)
+    print("| Ticker | Book | Tab | Sheet value | Engine replica | Gap | Flags |\n|---|---|---|---|---|---|---|")
+    for t, books in sorted(res.items()):
+        for b, d in books.items():
+            if "error" in d:
+                print(f"| {t} | {b} | {d['tab']} | ERROR {d['error']} | | | |")
+                continue
+            r = d.get("reproduction") or {}
+            print(f"| {t} | {b} | {d['tab']} | {d['sheet'].get('value_ps')} | {r.get('engine_value_ps')} | "
+                  f"{r.get('gap')} | {'; '.join(d.get('flags') or [])} |")
+    if not args.no_write:
+        print("\nwrote companies/<T>/sheet_dcf.yaml for tickers with a company folder; index in research/gsheet/<date>/index.yaml")
+    if getattr(args, "rerun", False) and not args.no_write:
+        from . import refresh as R
+        for t in sorted(res):
+            if (company_dir(t) / "unified.yaml").exists():
+                for line in R.rerun(t)[:1]:
+                    print(f"{t}: {line.strip()}")
+                sys.stdout.flush()
+
+
+def cmd_unified_init(args):
+    from .unified import init_unified
+    print(f"wrote {init_unified(args.ticker, force=args.force)} — fill the TODOs (base year fact, other_claims) with sources")
+
+
+def cmd_unified(args):
+    from .unified import check_todo, load_unified, results_json, run_unified
+    from .unified_excel import write_unified_workbook
+    from .unified_report import render_unified
+
+    t = company_dir(args.ticker).name
+    todos = check_todo(load_unified(t))
+    if todos:
+        sys.exit(f"unified.yaml has {len(todos)} TODO field(s): {', '.join(todos)}")
+    R = run_unified(t, mc=not args.no_mc)
+    res = results_json(t, R)
+    md = render_unified(t, R, res)
+    if args.dry:
+        print(md)
+        return
+    base = company_dir(t) / "runs"
+    out = base / f"{dt.date.today()}_unified"
+    i = 2
+    while out.exists():
+        out = base / f"{dt.date.today()}_unified_{i}"
+        i += 1
+    out.mkdir(parents=True)
+    for f in ("unified.yaml", "sheet_dcf.yaml", "quality.yaml"):
+        if (company_dir(t) / f).exists():
+            shutil.copy(company_dir(t) / f, out / f)
+    (out / "results.json").write_text(json.dumps(res, indent=2, default=str))
+    (out / "report.md").write_text(__import__('expanse.alias', fromlist=['display']).display(md))
+    write_unified_workbook(out / "model.xlsx", t, R, res)
+    try:
+        from .dcf_tables import write as _wt
+        _wt(t, out, R)
+    except Exception as e:  # noqa: BLE001
+        print(f"  (dcf tables not written: {e})")
+    w = res["weighted"]["central"]
+    print(f"{t}: value {w['value_today']:,.2f} {res['market']['currency']} | upside {pct(w['upside_to_value'])} | "
+          f"long-run {pct(res['irr_long_run_eur'])} | 5y EUR {pct(w['cagr_5y_eur'])} | "
+          f"P(>15%) {pct(res['monte_carlo'].get('p_gt_hurdle_5y'), 0)} -> {out}")
+    for f in res["flags"]:
+        print("  -", f)
+
+
+def cmd_serial_check(args):
+    """Value companies/<T>/serial_expanse.yaml standalone (your serial structure, its own balance and WACC)."""
+    import numpy as np
+
+    from . import sheet_models as M
+    from .unified import POS, SCEN, load_serial_expanse
+    t = company_dir(args.ticker).name
+    d = load_serial_expanse(t)
+    b = d["balance"]
+    print(f"{t} serial_expanse.yaml — WACC {d['wacc']['value']:.2%}, TGR {d['terminal_growth']:.2%}, base NOPAT {d['base']['nopat']:,.1f}")
+    vals = {}
+    for c in M.CASES:
+        if c in d["rr_cases"] and c in d["roic_cases"]:
+            v = M.value_serial(M.serial_spec_from_sheet(d, c, c))
+            vals[c] = v.value_ps
+            print(f"  {c:20} value/share {v.value_ps:,.2f}  vs price {b['price']} ({v.value_ps / b['price'] - 1:+.0%})  "
+                  f"value after yr 20 {v.share_after(20):.0%}  capital deployed y1→y20 ×{v.extra['reinvestment'][19] / v.extra['reinvestment'][0]:.1f}")
+    w = sum(p * vals[n] for n, p in SCEN.items())
+    print(f"  25/50/25 value {w:,.2f} ({w / b['price'] - 1:+.0%})")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="expanse")
+    sp = ap.add_subparsers(dest="cmd", required=True)
+    s = sp.add_parser("gsheet", help="read your Google-Drive DCF workbooks -> companies/<T>/sheet_dcf.yaml")
+    s.add_argument("tickers", nargs="*"); s.add_argument("--all", action="store_true")
+    s.add_argument("--file"); s.add_argument("--book", default="standard", choices=["standard", "serial"])
+    s.add_argument("--no-write", action="store_true"); s.add_argument("--rerun", action="store_true", help="rerun unified models after reading")
+    s.set_defaults(fn=cmd_gsheet)
+    s = sp.add_parser("unified-init"); s.add_argument("ticker"); s.add_argument("--force", action="store_true")
+    s.set_defaults(fn=cmd_unified_init)
+    s = sp.add_parser("unified", help="run the unified DCF (your structure) -> runs/<date>_unified/")
+    s.add_argument("ticker"); s.add_argument("--dry", action="store_true"); s.add_argument("--no-mc", action="store_true")
+    s.set_defaults(fn=cmd_unified)
+    s = sp.add_parser("ui", help="build the local HTML dashboard (ui/index.html)")
+    s.add_argument("--open", action="store_true"); s.add_argument("--serve", action="store_true")
+    s.add_argument("--port", type=int, default=8765); s.add_argument("--no-open", action="store_true")
+    s.add_argument("--install-service", action="store_true", help="keep the dashboard server always on (macOS, starts at login)")
+    s.add_argument("--uninstall-service", action="store_true"); s.set_defaults(fn=cmd_ui)
+    s = sp.add_parser("holdings", help="show / edit holdings: show | set T=6.2%% … | add T 3%% | remove T … | import <txt|png> (full portfolio)")
+    s.add_argument("op", choices=["show", "set", "add", "remove", "import"]); s.add_argument("items", nargs="*")
+    s.add_argument("--cash", type=float); s.add_argument("--as-of"); s.add_argument("--sleeve"); s.add_argument("--name")
+    s.add_argument("--country"); s.add_argument("--reason"); s.add_argument("--normalise", action="store_true")
+    s.add_argument("--dry", action="store_true"); s.add_argument("--price", type=float, help="trade price (one name)")
+    s.add_argument("--avg", type=float, help="average purchase price (for sells / trims)"); s.add_argument("--ccy")
+    s.add_argument("--trade-note"); s.set_defaults(fn=cmd_holdings)
+    s = sp.add_parser("reader", help="build the read-only Reader edition (premium readers); --password to encrypt, --publish to upload")
+    s.add_argument("--password"); s.add_argument("--use-keychain", action="store_true"); s.add_argument("--publish", action="store_true")
+    s.add_argument("--project", default="expanse-reader")
+    s.add_argument("--rotate", action="store_true", help="new monthly password (Expanse-MonYY-word##), rebuild, publish, verify live")
+    s.add_argument("--no-publish", action="store_true", help="with --rotate: build + encrypt only")
+    s.add_argument("--show-password", action="store_true", help="print the current password from the Keychain")
+    s.set_defaults(fn=cmd_reader)
+    s = sp.add_parser("kit", help="build the Navigator starter kit (clean copy, no personal data) outside the repo")
+    s.add_argument("--out"); s.add_argument("--check", action="store_true", help="scan only, write nothing")
+    s.set_defaults(fn=cmd_kit)
+    s = sp.add_parser("corner", help="Portfolio Corner draft (Substack) + chart images for a month: expanse corner 2026-12")
+    s.add_argument("month", nargs="?"); s.set_defaults(fn=cmd_corner)
+    s = sp.add_parser("news", help="latest meaningful news per name (SEC filings, company releases, filtered headlines)")
+    s.add_argument("--force", action="store_true"); s.add_argument("-n", type=int, default=20)
+    s.add_argument("--tickers", nargs="+", default=[], help="refresh only these names (others kept)"); s.set_defaults(fn=cmd_news)
+    s = sp.add_parser("backup", help="GitHub backup: --status | --install | --uninstall | --now | --tag 2026Q4")
+    s.add_argument("--install", action="store_true"); s.add_argument("--uninstall", action="store_true")
+    s.add_argument("--now", action="store_true"); s.add_argument("--tag"); s.add_argument("--status", action="store_true")
+    s.add_argument("--scheduled", action="store_true", help="(used by the scheduled job) do nothing when there is nothing to back up")
+    s.set_defaults(fn=cmd_backup)
+    s = sp.add_parser("calendar", help="next earnings dates (yfinance; cached daily)")
+    s.add_argument("--force", action="store_true"); s.add_argument("--days", type=int, default=14); s.set_defaults(fn=cmd_calendar)
+    s = sp.add_parser("pstress", help="portfolio stress scenarios -> portfolio/stress.json")
+    s.set_defaults(fn=cmd_pstress)
+    s = sp.add_parser("decide", help="accept / reject a proposed item (decisions.yaml) and rerun")
+    s.add_argument("ticker"); s.add_argument("rest", nargs="+", metavar="DECISION_AND_NAMES",
+                                             help="accepted|rejected|reset and one or more item names, in either order")
+    s.add_argument("--note"); s.add_argument("--no-rerun", action="store_true"); s.set_defaults(fn=cmd_decide)
+    s = sp.add_parser("refresh", help="latest price -> facts -> rerun models (all holdings + watchlist by default)")
+    s.add_argument("tickers", nargs="*"); s.add_argument("--all", action="store_true"); s.add_argument("--engine", action="store_true")
+    s.add_argument("--no-rerun", action="store_true"); s.set_defaults(fn=cmd_refresh)
+    s = sp.add_parser("outcomes", help="optionality outcome tree (companies/<T>/outcomes.yaml) or --sleeve basket")
+    s.add_argument("tickers", nargs="*"); s.add_argument("--sleeve", action="store_true"); s.add_argument("--dry", action="store_true")
+    s.set_defaults(fn=cmd_outcomes)
+    s = sp.add_parser("fit", help="assess adding a watchlist name to the portfolio")
+    s.add_argument("ticker"); s.add_argument("--weight", type=float); s.add_argument("--fund"); s.set_defaults(fn=cmd_fit)
+    s = sp.add_parser("builds", help="compare portfolio builds (portfolio/builds/*.yaml)")
+    s.add_argument("--suggest", action="store_true"); s.set_defaults(fn=cmd_builds)
+    s = sp.add_parser("perf", help="approximate performance of current weights vs S&P 500 / NDX")
+    s.add_argument("--force", action="store_true"); s.set_defaults(fn=cmd_perf)
+    s = sp.add_parser("pack", help="reflow filings + write sources/pack.md (compact research index)")
+    s.add_argument("tickers", nargs="+"); s.set_defaults(fn=cmd_pack)
+    s = sp.add_parser("serial-check", help="value companies/<T>/serial_expanse.yaml standalone")
+    s.add_argument("ticker"); s.set_defaults(fn=cmd_serial_check)
+    s = sp.add_parser("ustress", help="in-memory stress of the unified model: 'key=value;key=value' per case")
+    s.add_argument("ticker"); s.add_argument("cases", nargs="+")
+    s.set_defaults(fn=lambda a: print("\n".join(__import__("expanse.unified", fromlist=["ustress"]).ustress(
+        company_dir(a.ticker).name, a.cases))))
+    s = sp.add_parser("new"); s.add_argument("ticker"); s.add_argument("--sleeve", choices=["core", "satellite", "optionality", "watchlist"])
+    s.add_argument("--symbol"); s.add_argument("--name"); s.set_defaults(fn=cmd_new)
+    s = sp.add_parser("status"); s.add_argument("tickers", nargs="*"); s.set_defaults(fn=cmd_status)
+    for name, fn in [("validate", cmd_validate), ("reverse", cmd_reverse), ("quality", cmd_quality),
+                     ("edgar", cmd_edgar)]:
+        s = sp.add_parser(name)
+        s.add_argument("ticker")
+        s.set_defaults(fn=fn)
+    s = sp.add_parser("changelog"); s.add_argument("ticker")
+    s.add_argument("--engine", action="store_true", help="diff Expanse-engine runs instead of unified runs")
+    s.set_defaults(fn=cmd_changelog)
+    s = sp.add_parser("run"); s.add_argument("ticker"); s.add_argument("--dry", action="store_true"); s.set_defaults(fn=cmd_run)
+    s = sp.add_parser("price"); s.add_argument("ticker"); s.add_argument("--symbol"); s.set_defaults(fn=cmd_price)
+    s = sp.add_parser("extract"); s.add_argument("file"); s.add_argument("ticker"); s.set_defaults(fn=cmd_extract)
+    s = sp.add_parser("import"); s.add_argument("file"); s.add_argument("ticker")
+    s.add_argument("--provider", choices=["tikr", "koyfin", "fiscal"], required=True); s.set_defaults(fn=cmd_import)
+    s = sp.add_parser("rank"); s.add_argument("--json", action="store_true"); s.set_defaults(fn=cmd_rank)
+    s = sp.add_parser("stress"); s.add_argument("ticker"); s.add_argument("cases", nargs="+"); s.set_defaults(fn=cmd_stress)
+    s = sp.add_parser("portfolio"); s.set_defaults(fn=cmd_portfolio)
+    s = sp.add_parser("apply"); s.add_argument("ticker"); s.add_argument("--file"); s.add_argument("--no-run", action="store_true")
+    s.set_defaults(fn=cmd_apply)
+    s = sp.add_parser("sources"); s.add_argument("ticker"); s.add_argument("--no-sec", action="store_true"); s.set_defaults(fn=cmd_sources)
+    s = sp.add_parser("screenshot"); s.add_argument("ticker"); s.add_argument("images", nargs="*",
+                   help="image paths; default = everything in companies/<T>/screenshots/")
+    s.add_argument("--provider", default="fiscal", choices=["fiscal", "tikr", "koyfin"]); s.add_argument("--currency")
+    s.add_argument("--no-fundamentals", action="store_true"); s.set_defaults(fn=cmd_screenshot)
+    s = sp.add_parser("fetch"); s.add_argument("ticker"); s.add_argument("urls", nargs="+"); s.add_argument("--name")
+    s.set_defaults(fn=cmd_fetch)
+    s = sp.add_parser("ocr"); s.add_argument("image"); s.add_argument("ticker"); s.set_defaults(fn=cmd_ocr)
+    s = sp.add_parser("buyzone"); s.add_argument("ticker"); s.set_defaults(fn=cmd_buyzone)
+    s = sp.add_parser("monitors"); s.add_argument("ticker"); s.set_defaults(fn=cmd_monitors)
+    s = sp.add_parser("report"); s.add_argument("tickers", nargs="+"); s.add_argument("--title", default="Due diligence")
+    s.set_defaults(fn=cmd_report)
+    s = sp.add_parser("journal"); s.add_argument("ticker"); s.add_argument("--action", required=True); s.set_defaults(fn=cmd_journal)
+    s = sp.add_parser("fundamentals"); s.add_argument("ticker"); s.add_argument("--export")
+    s.add_argument("--provider", choices=["tikr", "koyfin", "fiscal"]); s.add_argument("--scale", type=float, default=1.0,
+                   help="multiply export values (e.g. 0.001 if the export is in thousands)")
+    s.add_argument("--currency"); s.set_defaults(fn=cmd_fundamentals)
+    s = sp.add_parser("draft"); s.add_argument("ticker")
+    s.add_argument("--variant", default="standard", choices=["standard", "embedded_lending", "serial_acquirer", "heico_type",
+                                                             "retail_rollout", "broker_lender", "holdco_nav", "private_preipo"])
+    s.add_argument("--sleeve", choices=["core", "satellite", "optionality", "watchlist"]); s.add_argument("--name")
+    s.add_argument("--currency"); s.add_argument("--force", action="store_true"); s.set_defaults(fn=cmd_draft)
+    s = sp.add_parser("switch"); s.add_argument("holding"); s.add_argument("candidate_cagr", type=float)
+    s.add_argument("--thesis-break", action="store_true"); s.set_defaults(fn=cmd_switch)
+    args = ap.parse_args(argv)
+    args.fn(args)
+    if args.cmd in ("unified", "run", "rank", "report", "journal", "apply", "gsheet", "quality", "outcomes", "refresh", "decide", "calendar", "pstress", "holdings", "news", "corner") and not getattr(args, "dry", False) \
+            and not __import__("os").environ.get("EXPANSE_NO_UI"):
+        from .ui import rebuild_quietly
+        rebuild_quietly()
+
+
+if __name__ == "__main__":
+    main()

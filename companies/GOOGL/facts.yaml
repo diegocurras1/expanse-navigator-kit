@@ -1,0 +1,28 @@
+# DEMO — illustrative inputs built from public filings for teaching. Not the author's model, not a recommendation.
+# GOOGL — verified facts for the modeler (written from primary sources: 10-K filed 2026-02-05, 10-Q filed 2026-10-29, 8-K 2026-11-24).
+# `expanse draft` uses these IN PREFERENCE to fundamentals/screenshot data. Every fact needs value + source (+ date).
+# Units: millions of USD; shares in millions; rates as decimals.
+# LTM = FY2025 (10-K) + 9M2026 (10-Q) - 9M2025 (10-Q comparative).
+as_of: 2026-12-10
+period: "LTM to 2026-09-30"
+reporting_currency: USD
+facts:
+  revenue:              {value: 471098, source: "10-K FY25 income statement 402,836 + 10-Q 9M26 357,269 - 9M25 289,007 (sec_10-Q_2026-10-29.txt:52)", date: 2026-09-30}
+  ebit:                 {value: 156976, source: "Income from operations: FY25 129,039 + 9M26 121,042 - 9M25 93,105 (10-K L1098; 10-Q L53)", date: 2026-09-30}
+  ebita:                {value: 156976, source: "EBIT; acquired-intangible amortisation immaterial (intangibles net 8,817 at 2026-09-30, 10-Q L46)", date: 2026-09-30}
+  amortisation:         {value: 0, source: "immaterial; not shown separately on the cash flow statement (10-Q L72)", date: 2026-09-30}
+  depreciation:         {value: 27995, source: "Depreciation of P&E: FY25 21,136 + 9M26 21,955 - 9M25 15,096 (10-K L1114; 10-Q L72)", date: 2026-09-30}
+  da_total:             {value: 27995, source: "= depreciation (amortisation immaterial)", date: 2026-09-30}
+  peak_ebit_margin:     {value: 0.3211, period: "FY2024", source: "expanse fundamentals (SEC XBRL), 10 years covered; LTM 33.3% is above it", date: 2026-12-10}
+  capex_maintenance:    {value: 27995, source: "assumption: maintenance capex ~ depreciation (illustrative basis)", date: 2026-09-30}
+  capex_growth:         {value: 131809, source: "LTM purchases of P&E 159,804 (FY25 91,447 + 9M26 131,953 - 9M25 63,596) less maintenance 27,995", date: 2026-09-30}
+  sbc:                  {value: 30409, source: "SBC per XBRL ShareBasedCompensation LTM (6.5% of revenue); 10-Q L72 shows 9M26 SBC expense 23,338", date: 2026-09-30}
+  cash_tax_rate:        {value: 0.18, source: "LTM effective tax rate 18.1% (expanse fundamentals); LTM cash tax 7.5% is distorted by deferred taxes on securities gains", date: 2026-09-30}
+  nwc_pct_delta_rev:    {value: 0.05, source: "assumption: 3y XBRL figure 10.7% is inflated by inventory build for TPU system sales (10-Q L73, inventory +10,959 in 9M26); 5% used", date: 2026-09-30}
+  diluted_shares:       {value: 12368, source: "Q3 2026 diluted weighted shares (10-Q Note 12, L593); 12,294 Class A+B+C outstanding at 2026-09-30 (10-Q L48)", date: 2026-09-30}
+  net_debt:             {value: -138980, source: "cash 56,334 + marketable securities 208,764 - long-term debt 125,102 - current notes 1,016 (10-Q L46-47, L360)", date: 2026-09-30, note: "operating leases (20,508) excluded: lease cost sits in EBIT. Non-marketable securities 135,230 excluded (illiquid, conservative). Post-quarter C$6bn notes (8-K 2026-11-24) and Waymo $5bn term loan (10-Q) assumed cash-neutral (proceeds held as cash)."}
+  lease_liabilities:    {value: 20508, source: "Total operating lease liabilities (10-Q L323)", date: 2026-09-30}
+  other_claims:         {value: 25900, source: "NCI 6.9bn (10-Q L384) + 6.25% mandatory convertible preferred at liquidation preference 19 x $1,000 = 19.0bn (10-Q L48)", date: 2026-09-30, note: "minorities at book (no market value available); preferred treated as a claim, not as extra shares"}
+  acquisitions_ev_sales: {value: null, source: "not a serial acquirer", note: "9M26 acquisitions 34.1bn (10-Q L73) treated as one-off"}
+  acquired_growth_hist: {value: 0.0, source: "organic business; acquisitions not part of the growth algorithm"}
+  organic_growth_hist:  {value: 0.1715, source: "5y revenue CAGR to FY25 (expanse fundamentals); Q3 2026 YoY +25% (10-Q L681)"}

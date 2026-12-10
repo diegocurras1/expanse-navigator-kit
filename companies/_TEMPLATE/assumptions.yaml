@@ -1,0 +1,61 @@
+# TICKER — assumptions (every input: value/anchors + source, date, type)
+# Types: reported | adjusted | consensus | assumption | calc | judgement
+# Anchors are EXACT-YEAR values for Y1, Y5, Y10, Y15 (not averages). See frameworks/dcf.md.
+
+ticker: TICKER
+name: Company name
+as_of: 2026-01-01
+reporting_currency: USD
+sleeve: core              # core | satellite | optionality | watchlist
+variant: standard         # standard | embedded_lending | serial_acquirer | heico_type | retail_rollout | broker_lender | holdco_nav | private_preipo
+sbc_treatment: cash       # cash (SBC stays expensed) | dilution (add back SBC + dilute shares)
+
+market:
+  price: {value: 0, source: "expanse price TICKER", date: 2026-01-01, type: reported}
+  trading_currency: USD
+  fx_trading_to_reporting: {value: 1.0, source: "", date: 2026-01-01, type: reported}
+  shares_diluted: {value: 0, source: "10-Q cover / diluted WASO", date: 2026-01-01, type: reported}   # millions
+  net_debt: {value: 0, source: "balance sheet", date: 2026-01-01, type: calc}                         # millions; negative = net cash
+
+base_year:
+  label: LTM
+  revenue: {value: 0, source: "", date: 2026-01-01, type: reported}
+  peak_ebit_margin: {value: 0, source: "", date: 2026-01-01, type: reported}
+
+history:
+  multiple_range: [0, 0]            # sanity bound only, for the exit metric
+  multiple_range_source: ""
+
+wacc:
+  base: {value: 0.09, source: "risk-free + ERP × beta-proxy", date: 2026-01-01, type: assumption}
+  adders: []                        # {name, value, risk: <risk name with channel discount_rate>, rationale}
+
+drivers:
+  organic_growth:      {y1: 0.10, y5: 0.10, y10: 0.07, y15: 0.04, source: "", date: 2026-01-01, type: assumption}
+  ebit_margin:         {y1: 0.20, y5: 0.22, y10: 0.22, y15: 0.22, source: "", date: 2026-01-01, type: assumption}
+  da_pct_rev:          {y1: 0.04, y5: 0.04, y10: 0.04, y15: 0.04, source: "", date: 2026-01-01, type: assumption}
+  maint_capex_pct_rev: {y1: 0.03, y5: 0.03, y10: 0.03, y15: 0.035, source: "", date: 2026-01-01, type: assumption}
+  growth_capex_pct_rev: {y1: 0.02, y5: 0.02, y10: 0.01, y15: 0.005, source: "", date: 2026-01-01, type: assumption}
+  nwc_pct_delta_rev:   {y1: 0.05, y5: 0.05, y10: 0.05, y15: 0.05, source: "", date: 2026-01-01, type: assumption}
+  sbc_pct_rev:         {y1: 0.02, y5: 0.02, y10: 0.02, y15: 0.02, source: "", date: 2026-01-01, type: reported}
+  cash_tax_rate:       {y1: 0.22, y5: 0.22, y10: 0.23, y15: 0.23, source: "", date: 2026-01-01, type: assumption}
+
+terminal:
+  growth: {value: 0.025, source: "framework", date: 2026-01-01, type: assumption}
+  ronic: {value: 0.15, source: "", date: 2026-01-01, type: assumption}
+
+exit:
+  metric: ebit
+  premiums: []                      # {name, value (fraction), evidence}
+  discounts: []                     # {name, value, risk: <risk with channel multiple>}
+  premium_retention_y10: 0.6
+
+risks: []                           # {name, channel: growth|margin|multiple|discount_rate|probability, description}
+
+scenarios:
+  bear: {probability: 0.25, narrative: "", overrides: {}, premium_shift: 0, risks_applied: []}
+  base: {probability: 0.50, narrative: ""}
+  bull: {probability: 0.25, narrative: "", overrides: {}, premium_shift: 0}
+
+confidence: {rating: medium, rationale: ""}
+fx: {drift_trading_vs_eur: 0.0, rationale: "no FX view"}

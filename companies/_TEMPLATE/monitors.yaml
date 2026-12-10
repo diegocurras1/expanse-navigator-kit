@@ -1,0 +1,5 @@
+# TICKER — monitoring indicators. The earnings monitor checks each one every quarter.
+# direction: higher_is_better | lower_is_better. supports: value that supports the thesis. breaks: value that hits a thesis-break signal.
+as_of: 2026-01-01
+indicators:
+  - {name: "", metric: "", direction: higher_is_better, supports: 0, breaks: 0, source: "", last: null, last_period: null}

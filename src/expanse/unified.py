@@ -1,0 +1,1196 @@
+"""Unified DCF: your model structures (standard / serial) with current facts, rolled forward, scenario-weighted,
+contrasted with the Expanse engine, and blended main/cross-check for serial acquirers.
+
+    uv run expanse unified-init ACME        # writes companies/ACME/unified.yaml (facts pre-filled, base year TODO)
+    uv run expanse unified ACME [--dry]     # runs -> companies/ACME/runs/<date>_unified/{results.json,report.md,model.xlsx}
+
+Inputs (companies/<T>/unified.yaml):
+  facts           price, shares, debt, cash, other_claims, reporting->price FX  (latest filings / price snapshot)
+  roll_forward    base_year and the base-year fact (2026E revenue for standard, 2026E EBIT(A) for serial)
+  overrides       changes to your judgement inputs that WERE APPLIED (each with source + reason + ruling)
+  contrast        evidence-based disagreements, NOT applied; the engine reports the value/return impact of each
+Judgement inputs (growth / margin / RR / ROIC cases, beta, rf, market return, cost of debt, tax, TGR, capex/D&A/NWC
+paths) come from your sheet (companies/<T>/sheet_dcf.yaml) unless overridden.
+
+Returns:
+  upside              value per share today / price − 1
+  irr_long_run        flat discount rate at which the model's value = today's price (long-run implied return)
+  cagr_5y / 10y       IRR of: −price, FCF per share years 1..N, value per share at N (model value rolled forward at
+                      the model's own discount rate). If price = value the N-year return equals the WACC.
+Scenarios: Conservative / Base / Optimistic at 25/50/25 (growth and margin, or RR and ROIC, moving together);
+Highly cases are tails used by the Monte Carlo (case position ~ N(0, 0.707) per axis, axes correlated 0.5).
+"""
+from __future__ import annotations
+
+import copy
+import datetime as dt
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+import yaml
+
+from . import sheet_models as M
+from .dcf import irr_vec, to_eur
+from .io import company_dir, load_yaml
+from .io import root as root_dir
+
+CASES = M.CASES
+POS = {c: i - 2 for i, c in enumerate(CASES)}          # HC −2 … HO +2
+SCEN = {"Conservative": 0.25, "Base": 0.50, "Optimistic": 0.25}
+HORIZONS = (5, 10)
+HURDLE = 0.15
+def _serial_default() -> set:
+    from .settings import get
+    return set(get()["serial_main"] or [])
+
+
+# ------------------------------------------------------------------ helpers
+
+def _v(x):
+    return x["value"] if isinstance(x, dict) else x
+
+
+def _f(x):
+    x = float(x)
+    return None if math.isnan(x) or math.isinf(x) else x
+
+
+def roll(arr: np.ndarray, k: int) -> np.ndarray:
+    """Shift a per-year path k years earlier (calendar-consistent roll-forward); hold the last value."""
+    if k <= 0:
+        return np.asarray(arr, float)
+    a = np.asarray(arr, float)
+    return np.concatenate([a[k:], np.repeat(a[-1:], k)])
+
+
+def load_unified(t: str) -> dict:
+    u = load_yaml(company_dir(t) / "unified.yaml")
+    return merge_decisions(t, _drop_withdrawn(u))
+
+
+def _drop_withdrawn(u: dict) -> dict:
+    """Items marked `withdrawn:` stay as comparisons (measured, shown) but are never proposals."""
+    for c in (u or {}).get("contrast") or []:
+        if c.get("withdrawn"):
+            c["proposed"] = False
+    return u
+
+
+def merge_decisions(t: str, u: dict) -> dict:
+    """your accept/reject decisions on proposed items (companies/<T>/decisions.yaml, written by the UI inbox or
+    `expanse decide`). accepted -> the item's `apply` becomes overrides (ruling = your decision) and the item is
+    no longer a proposal; rejected -> stays as contrast (measured, not applied), not proposed."""
+    p = company_dir(t) / "decisions.yaml"
+    if not p.exists() or not u:
+        return u
+    dec = {d["name"]: d for d in (load_yaml(p) or {}).get("decisions") or []}
+    ovs = list(u.get("overrides") or [])
+    for c in u.get("contrast") or []:
+        d = dec.get(c.get("name"))
+        if not d:
+            continue
+        c["decision"] = d["decision"]
+        c["decided"] = str(d.get("date"))
+        if d["decision"] == "accepted":
+            for a in c.get("apply") or []:
+                ovs.append({**a, "source": c.get("evidence") or "contrast item", "reason": f"accepted proposal: {c.get('name')}",
+                            "ruling": f"the user accepted {d.get('date')} (decisions.yaml)" + (f": {d['note']}" if d.get("note") else "")})
+            c["proposed"] = False
+            c["accepted"] = True
+        elif d["decision"] == "rejected":
+            c["proposed"] = False
+    u["overrides"] = ovs
+    return u
+
+
+def load_sheet(t: str) -> dict:
+    p = company_dir(t) / "sheet_dcf.yaml"
+    if not p.exists():
+        raise FileNotFoundError(f"{p} missing: run `uv run expanse gsheet {t}`")
+    return load_yaml(p)
+
+
+def load_standard_expanse(t: str) -> dict:
+    """Standard-structure inputs built by Expanse (companies/<T>/standard_expanse.yaml), same schema as a parsed
+    standard tab: growth_cases (periods + 5 cases), margin_y1, margin_cases (year-N target), paths (tax, capex_pct,
+    da_pct, nwc_pct per year), terminal_growth, wacc (your CAPM inputs), base {year, revenue}. Used where the user has
+    no tab. Missing per-year paths can be given as scalars and are broadcast."""
+    p = company_dir(t) / "standard_expanse.yaml"
+    if not p.exists():
+        raise FileNotFoundError(f"{p} missing (build it per frameworks/dcf.md §0, 'no tab' rule)")
+    d = load_yaml(p)
+    N = d.setdefault("horizon", 30)
+    d.setdefault("layout", "standard")
+    d.setdefault("tab", "expanse-built standard (standard_expanse.yaml)")
+    d.setdefault("selected", {"growth": "Base", "margin": "Base"})
+    d.setdefault("first_year", int(d["base"]["year"]) + 1)
+    pa = d.setdefault("paths", {})
+    for k in ("tax", "capex_pct", "da_pct", "nwc_pct", "growth_delta", "margin_delta"):
+        v = pa.get(k, 0.0)
+        if not isinstance(v, list):
+            pa[k] = [float(v)] * N
+    d.setdefault("sheet", {"value_ps": None})
+    d.setdefault("balance", {})
+    d.setdefault("flags", [])
+    d.setdefault("history", {})
+    return d
+
+
+def load_broker(t: str, broker_ovs: list | None = None) -> dict:
+    """Broker model (src/expanse/broker.py) rendered in the standard structure. WACC, balance and terminal growth come
+    from standard_expanse.yaml (same CAPM and capital basis); the operating forecast comes from broker.yaml."""
+    from . import broker as BK
+    se = load_standard_expanse(t)
+    b = BK.apply_broker_overrides(BK.load(t), broker_ovs or [])
+    d = BK.to_standard(t, b, int(load_unified(t)["roll_forward"]["base_year"]), se["wacc"], se["balance"],
+                       float(b["params"].get("terminal_growth", se["terminal_growth"]) if not isinstance(b["params"].get("terminal_growth"), dict)
+                             else b["params"]["terminal_growth"]["value"]))
+    d["base"]["year"] = int(load_unified(t)["roll_forward"]["base_year"])
+    return d
+
+
+def load_main_input(t: str, layout: str, source: str, broker_ovs: list | None = None) -> dict:
+    if source == "broker":
+        return load_broker(t, broker_ovs)
+    if source == "user":
+        return load_sheet(t)[layout]
+    return load_serial_expanse(t) if layout == "serial" else load_standard_expanse(t)
+
+
+def load_sheet_optional(t: str) -> dict:
+    try:
+        return load_sheet(t)
+    except FileNotFoundError:
+        return {}
+
+
+def load_serial_expanse(t: str) -> dict:
+    """Serial-acquirer inputs built by Expanse from filings (companies/<T>/serial_expanse.yaml), same schema as a
+    parsed serial tab. Used where the user has no serial tab (e.g. names without a user tab)."""
+    p = company_dir(t) / "serial_expanse.yaml"
+    if not p.exists():
+        raise FileNotFoundError(f"{p} missing (build it per .opencode/skills/serial-acquirer/SKILL.md)")
+    d = load_yaml(p)
+    N = d.get("horizon", 40)
+    d.setdefault("layout", "serial")
+    d.setdefault("tab", "expanse-built serial (serial_expanse.yaml)")
+    d.setdefault("selected", {"rr": "Base", "roic": "Base"})
+    p_ = d.setdefault("paths", {})
+    if "wacc_rel" not in p_:
+        dec = d.get("wacc", {}).get("decay", 0.995)
+        p_["wacc_rel"] = [1.0 if i < 5 else dec ** (i - 4) for i in range(N)]
+    p_.setdefault("nopat_factor", [1.0] * N)
+    p_.setdefault("g_organic", [0.0] * N)
+    if "rr" not in p_:
+        rr, ro = M.serial_case_paths(d, "Base", "Base")
+        p_["rr"], p_["roic"] = rr.tolist(), ro.tolist()
+    d.setdefault("sheet", {"value_ps": None})
+    d.setdefault("flags", [])
+    b = d.setdefault("base", {})
+    if "nopat" not in b and "ebit" in b:
+        b["nopat"] = b["ebit"] * (1 - b.get("tax", 0.21))
+    return d
+
+
+# ------------------------------------------------------------------ overrides
+
+def apply_overrides(d: dict, ovs: list[dict]) -> dict:
+    """Return a copy of a parsed sheet with overrides applied. Override keys:
+      wacc.<rf|beta|market_return|cost_of_debt|tax>   value
+      wacc.value                                      direct WACC (skips CAPM rebuild)
+      terminal_growth                                 value
+      case.<growth_cases|margin_cases|rr_cases|roic_cases>.<Case>   list (sheet periods) or scalar (margin)
+      shift.<growth|margin|rr|roic>                   additive shift to every case, list per sheet period or scalar
+      zero_deltas                                     true: drop hard-coded growth/margin deltas
+      excess_end / wacc_flat                          serial structural options
+    """
+    d = copy.deepcopy(d)
+    d.setdefault("_opts", {})
+    for o in ovs or []:
+        k, val = o["key"], o.get("value")
+        if k.startswith("wacc."):
+            d.setdefault("_wacc_ov", {})[k.split(".", 1)[1]] = val
+        elif k == "terminal_growth":
+            d["terminal_growth"] = val
+        elif k.startswith("case."):
+            _, table, case = k.split(".", 2)
+            if table == "margin_cases":
+                d["margin_cases"][case] = val
+            else:
+                d[table][case] = list(val)
+            # an explicitly set case is absolute: later path_base re-anchoring must not shift it again
+            d.setdefault("_fixed_cases", set()).add((table, case))
+        elif k.startswith("shift."):
+            what = k.split(".", 1)[1]
+            table = {"growth": "growth_cases", "margin": "margin_cases", "rr": "rr_cases", "roic": "roic_cases"}[what]
+            for c in CASES:
+                if c not in d[table]:
+                    continue
+                if table == "margin_cases":
+                    d[table][c] = d[table][c] + float(val)
+                else:
+                    sv = val if isinstance(val, list) else [val] * len(d[table][c])
+                    d[table][c] = [x + s for x, s in zip(d[table][c], sv)]
+            if what == "margin" and "margin_y1" in d and o.get("include_y1"):
+                d["margin_y1"] += float(val)
+        elif k == "zero_deltas":
+            if val:
+                n = d["horizon"]
+                d["paths"]["growth_delta"] = [0.0] * n
+                d["paths"]["margin_delta"] = [0.0] * n
+        elif k in ("excess_end", "wacc_flat"):
+            d["_opts"][k] = val
+        elif k.startswith("path."):
+            _, what, case = k.split(".", 2)
+            d.setdefault("_path_ov", {})[(what, case)] = val
+        elif k.startswith("path_base."):
+            d.setdefault("_pathbase_ov", {})[k.split(".", 1)[1]] = val
+        elif k == "lease_per_drev":
+            # retail roll-outs under IFRS 16: new-store lease capital per unit of revenue growth (cash-flow charge
+            # lease_per_drev x Δrevenue each year; leases already signed stay in debt)
+            d["_lease_per_drev"] = float(val)
+        elif k == "lease_new_stores":
+            # retail roll-outs under IFRS 16, store-based: lease capital only for revenue from NEW stores.
+            # val = {per_store_revenue: lease liability per unit of a new store's revenue, sss: {year: same-store growth}}
+            # store growth = (1 + revenue growth) / (1 + SSS) − 1 (floored at 0); charge = per_store_revenue x revenue
+            # added by new stores. Same-store growth needs no new lease. Leases already signed stay in debt.
+            d["_lease_new_stores"] = val
+        elif k.startswith("setpath."):
+            # setpath.<tax|capex_pct|da_pct|nwc_pct> = {year: value}: anchors in UNIFIED years (year 1 = base_year + 1),
+            # linear between anchors, flat after the last; replaces that standard-model path for every case
+            d.setdefault("_setpath_ov", {})[k.split(".", 1)[1]] = val
+        elif k.startswith("scale."):
+            # scale.<tax|capex_pct|da_pct|nwc_pct> multiplies that standard-model path
+            name = k.split(".", 1)[1]
+            d["paths"][name] = [x * float(val) for x in d["paths"][name]]
+        else:
+            raise KeyError(f"unknown override key {k}")
+    return d
+
+
+# ------------------------------------------------------------------ model builder
+
+class Model:
+    """One structure (standard or serial) for one company, rolled forward with current facts.
+    case_paths(pos_a, pos_b) -> spec; pos in [−2, 2] interpolates between the 5 cases (fractional allowed)."""
+
+    def __init__(self, d: dict, u: dict, source: str = "user"):
+        self.d, self.u, self.layout, self.source = d, u, d["layout"], source
+        rf = u["roll_forward"]
+        self.base_year = int(rf["base_year"])
+        self.k = self.base_year - int(d["base"]["year"])
+        self.N = d["horizon"]
+        fx = u["facts"]
+        self.debt = _v(fx["debt"])
+        self.cash = _v(fx["cash"])
+        self.claims = _v(fx.get("other_claims") or 0.0) or 0.0
+        self.shares = _v(fx["shares"])
+        self.mult = _v(fx["reporting_to_price"])
+        self.price = _v(fx["price"])
+        self.wacc_detail = self._wacc()
+        self.W1 = self.wacc_detail["wacc"]
+        if self.layout == "standard":
+            self.base = _v(rf["base_revenue"])
+            # fact: starting margin = latest reported margin on the sheet's own definition (the user 2026-12-08). Replaces the
+            # sheet's first-year margin; the year-N targets and the case spread are kept (linear path rebuilt).
+            m1 = rf.get("margin_y1")
+            if m1 is not None and source == "user" and "margin_y1" in d and not d.get("margin_paths"):
+                d = {**d, "margin_y1": float(_v(m1))}
+                self.d = d
+            self.tables = {}
+            for c in CASES:
+                if c in d["growth_cases"]:
+                    g, m = M.std_case_paths(d, c)
+                    self.tables[c] = (roll(g, self.k), roll(m, self.k))
+            p = d["paths"]
+            self.tax = roll(p["tax"], self.k)
+            self.capex = roll(p["capex_pct"], self.k)
+            self.da = roll(p["da_pct"], self.k)
+            self.nwc = roll(p["nwc_pct"], self.k)
+            # per-case required-capital / ΔNWC path (broker model): interpolated on the growth axis like the cases
+            self.nwc_tab = ({c: roll(np.asarray(v, float), self.k) for c, v in d["nwc_paths"].items()}
+                            if d.get("nwc_paths") else None)
+            for name, anchors in (d.get("_setpath_ov") or {}).items():
+                ys = sorted(int(y) for y in anchors)
+                vals = [float(anchors[y] if y in anchors else anchors[str(y)]) for y in ys]
+                attr = {"tax": "tax", "capex_pct": "capex", "da_pct": "da", "nwc_pct": "nwc"}[name]
+                setattr(self, attr, np.interp(np.arange(1, self.N + 1), ys, vals))
+                if attr == "nwc":
+                    self.nwc_tab = None
+        else:
+            tax = rf.get("tax", d["base"]["tax"])
+            self.base = _v(rf["base_ebit"]) * (1 - _v(tax))
+            self.tables = {}
+            for c in CASES:
+                if c in d["rr_cases"] and c in d["roic_cases"]:
+                    rr, ro = M.serial_case_paths(d, c, c)
+                    self.tables[c] = (roll(rr, self.k), roll(ro, self.k))
+            self.rr_tab = {c: roll(M.serial_case_paths(d, c, "Base")[0], self.k) for c in CASES if c in d["rr_cases"]}
+            self.ro_tab = {c: roll(M.serial_case_paths(d, "Base", c)[1], self.k) for c in CASES if c in d["roic_cases"]}
+            self.factor = roll(np.asarray(d["paths"]["nopat_factor"], float), self.k)
+            go = np.asarray(d["paths"].get("g_organic") or [0] * self.N, float)
+            self.g_org = roll(go, self.k)
+            # your WACC path relative to year 1 (flat 5 years, then ×0.995/yr). Not rolled: it is a maturity
+            # path measured from the valuation date.
+            self.wrel = np.asarray(d["paths"]["wacc_rel"], float)
+        self.tgr = d["terminal_growth"]
+        self.opts = d.get("_opts", {})
+        # path.<growth|margin|rr|roic>.<Case|all> = {year: value}: anchors in UNIFIED years (year 1 = base_year + 1),
+        # linearly interpolated, held flat after the last anchor; replaces that case's rolled path.
+        for (what, case), anchors in (d.get("_path_ov") or {}).items():
+            path = self._anchor_path(anchors)
+            if self.layout == "standard":
+                cases = [c for c in CASES if c in self.tables] if case == "all" else [case]
+                for c in cases:
+                    g, m = self.tables[c]
+                    self.tables[c] = (path, m) if what == "growth" else (g, path)
+            else:
+                tab = self.rr_tab if what == "rr" else self.ro_tab
+                for c in ([c for c in CASES if c in tab] if case == "all" else [case]):
+                    tab[c] = path
+        # path_base.<what> = {year: value}: re-anchor the BASE path to these values and shift every case by the same
+        # per-year difference (keeps your case spread).
+        for what, anchors in (d.get("_pathbase_ov") or {}).items():
+            path = self._anchor_path(anchors)
+            fixed = d.get("_fixed_cases") or set()
+            if self.layout == "standard":
+                i = 0 if what == "growth" else 1
+                delta = path - self.tables["Base"][i]
+                tbl = "growth_cases" if i == 0 else "margin_cases"
+                for c in list(self.tables):
+                    if (tbl, c) in fixed:
+                        continue
+                    g, m = self.tables[c]
+                    self.tables[c] = (g + delta, m) if i == 0 else (g, m + delta)
+            else:
+                tab = self.rr_tab if what == "rr" else self.ro_tab
+                delta = path - tab["Base"]
+                tbl = "rr_cases" if what == "rr" else "roic_cases"
+                for c in list(tab):
+                    if (tbl, c) not in fixed:
+                        tab[c] = tab[c] + delta
+
+    def _anchor_path(self, anchors: dict) -> np.ndarray:
+        ys = sorted(int(y) for y in anchors)
+        vals = [float(anchors[y] if y in anchors else anchors[str(y)]) for y in ys]
+        return np.interp(np.arange(1, self.N + 1), ys, vals)
+
+    # WACC = your CAPM with current market value of equity and debt
+    def _wacc(self) -> dict:
+        w = dict(self.d["wacc"])
+        w.update(self.d.get("_wacc_ov", {}))
+        if "value" in self.d.get("_wacc_ov", {}):
+            return {"wacc": self.d["_wacc_ov"]["value"], "method": "override"}
+        E = self.price / self.mult * self.shares     # reporting ccy
+        D = self.debt
+        ke = w["rf"] + w["beta"] * (w["market_return"] - w["rf"])
+        kd = w.get("cost_of_debt") or 0.0
+        t = w.get("tax") or 0.0
+        wacc = E / (D + E) * ke + D / (D + E) * kd * (1 - t)
+        return {"wacc": wacc, "cost_of_equity": ke, "e_weight": E / (D + E), "equity_mv": E, "debt": D,
+                "rf": w["rf"], "beta": w["beta"], "market_return": w["market_return"], "cost_of_debt": kd, "tax": t,
+                "sheet_wacc": self.d["wacc"].get("value")}
+
+    @staticmethod
+    def _interp(tab: dict, pos: np.ndarray, idx: int) -> np.ndarray:
+        """tab: case -> tuple of paths; returns paths for fractional positions, shape (n, N)."""
+        keys = [c for c in CASES if c in tab]
+        xs = np.array([POS[c] for c in keys], float)
+        Y = np.stack([tab[c][idx] if isinstance(tab[c], tuple) else tab[c] for c in keys])  # (5, N)
+        pos = np.clip(np.atleast_1d(pos).astype(float), xs[0], xs[-1])
+        j = np.clip(np.searchsorted(xs, pos, side="right") - 1, 0, len(xs) - 2)
+        w = (pos - xs[j]) / (xs[j + 1] - xs[j])
+        return Y[j] * (1 - w)[:, None] + Y[j + 1] * w[:, None]
+
+    def nwc_at(self, pa) -> np.ndarray:
+        """ΔNWC / required-capital path (% of revenue) for growth-axis positions pa, shape (n, N)."""
+        if getattr(self, "nwc_tab", None) is None:
+            return np.broadcast_to(self.nwc, (len(np.atleast_1d(pa)), len(self.nwc)))
+        return self._interp({c: (v,) for c, v in self.nwc_tab.items()}, pa, 0)
+
+    def paths(self, pa, pb):
+        if self.layout == "standard":
+            return self._interp(self.tables, pa, 0), self._interp(self.tables, pb, 1)
+        rr = self._interp({c: (v,) for c, v in self.rr_tab.items()}, pa, 0)
+        ro = self._interp({c: (v,) for c, v in self.ro_tab.items()}, pb, 0)
+        return rr, ro
+
+    def value(self, pa=0.0, pb=0.0, wacc: float | None = None, excess_end=None, wacc_flat=None) -> dict:
+        """Vectorised valuation; pa/pb arrays of case positions. Returns dict of arrays (n,) / (n, N)."""
+        A, B = self.paths(pa, pb)
+        n, N = A.shape
+        t = np.arange(1, N + 1)
+        W1 = self.W1 if wacc is None else wacc
+        if self.layout == "standard":
+            rev = self.base * np.cumprod(1 + A, axis=1)
+            nopat = rev * B * (1 - self.tax)
+            nwc = self.nwc_at(pa)
+            fcf = nopat + rev * self.da - rev * self.capex - rev * nwc
+            lns = self.d.get("_lease_new_stores")
+            if lns:
+                sss = self._anchor_path(lns["sss"])
+                prev = np.concatenate([np.full((rev.shape[0], 1), self.base), rev[:, :-1]], axis=1)
+                sg = np.maximum((1 + A) / (1 + sss) - 1, 0.0)
+                fcf = fcf - float(lns["per_store_revenue"]) * prev * (1 + sss) * sg
+            lpd = self.d.get("_lease_per_drev")
+            if lpd:
+                drev = np.diff(np.concatenate([np.full((rev.shape[0], 1), self.base), rev], axis=1), axis=1)
+                fcf = fcf - lpd * drev
+            W = np.full(N, W1)
+            disc = (1 + W1) ** t
+            tv = fcf[:, -1] * (1 + self.tgr) / (W1 - self.tgr)
+            pv_tv = tv / disc[-1]
+            extra = {"revenue": rev, "nopat": nopat, "ebit": rev * B}
+        else:
+            ee = self.opts.get("excess_end") if excess_end is None else excess_end
+            flat = self.opts.get("wacc_flat") if wacc_flat is None else wacc_flat
+            W = np.full(N, W1) if (flat or wacc is not None) else W1 * self.wrel
+            ro = B.copy()
+            if ee:
+                ro[:, ee - 1:] = W[ee - 1:]
+            g = A * ro
+            nopat = self.base * np.cumprod((1 + g + self.g_org) * self.factor, axis=1)
+            fcf = nopat * (1 - A)
+            disc = (1 + W) ** t
+            tv = fcf[:, -1] * (1 + self.tgr) / (W[-1] - self.tgr)
+            pv_tv = tv / (1 + (W1 if (flat or wacc is not None) else W1)) ** N
+            extra = {"nopat": nopat, "reinvestment": nopat * A, "growth": g}
+        pv = fcf / disc
+        ev = pv.sum(axis=1) + pv_tv
+        eq = ev - self.debt + self.cash - self.claims
+        vps = eq / self.shares * self.mult
+        return {"ev": ev, "pv": pv, "pv_tv": pv_tv, "fcf": fcf, "disc": np.broadcast_to(disc, pv.shape),
+                "value_ps": vps, "W": W, **extra}
+
+    def flows(self, r: dict, N: int, price: float) -> np.ndarray:
+        """Per-share flows (n, N+1): −price, FCF/share 1..N, + value/share at N."""
+        evN = (r["ev"] - r["pv"][:, :N].sum(axis=1)) * r["disc"][:, N - 1]
+        vN = (evN - self.debt + self.cash - self.claims) / self.shares * self.mult
+        fps = r["fcf"][:, :N] / self.shares * self.mult
+        n = fps.shape[0]
+        cf = np.concatenate([np.full((n, 1), -price), fps], axis=1)
+        cf[:, -1] += vN
+        return cf
+
+    def implied_irr(self, pa=0.0, pb=0.0, price=None, weight_fn=None) -> float:
+        price = self.price if price is None else price
+        lo, hi = self.tgr + 0.003, 0.6
+        f = lambda r: float(self.value(pa, pb, wacc=r)["value_ps"][0]) - price  # noqa: E731
+        if f(lo) < 0:
+            return float("nan")
+        if f(hi) > 0:
+            return hi
+        for _ in range(70):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if f(mid) > 0 else (lo, mid)
+        return (lo + hi) / 2
+
+
+# ------------------------------------------------------------------ Expanse-built standard model (cross-check)
+
+def standard_from_engine(t: str, sheet_like: dict, N: int = 30) -> dict:
+    """your standard structure filled with the Expanse engine's operating drivers (assumptions.yaml):
+    growth = organic + acquired; margin = EBITA margin when amortisation is modelled (D&A ex-amortisation),
+    capex = maintenance + growth capex + acquisition spend; ΔNWC; cash tax. Years 1..15 from the engine's anchors,
+    16..N fade growth linearly to your terminal growth and hold the rest. Discount rate, TGR and balance sheet
+    are the unified ones, so the cross-check differs only in the operating forecast.
+    Cases: Base = engine base scenario; Conservative / Optimistic = engine bear / bull; Highly cases extrapolate
+    the bear/bull spread by 1.5x."""
+    from .dcf import project, resolve_drivers
+    from .io import load_assumptions
+
+    a = load_assumptions(t)
+    tg = sheet_like["terminal_growth"]
+    paths = {}
+    smap = {"Conservative": "bear", "Base": "base", "Optimistic": "bull"}
+    for case, sc in smap.items():
+        if sc not in a.scenarios:
+            sc = "base"
+        dr = resolve_drivers(a, sc)
+        p = project(a, dr)
+        g15 = np.asarray(dr.organic_growth + dr.acquired_growth, float)
+        share_acq = float(np.asarray(dr.acquired_growth, float)[-1] / max(g15[-1], 1e-9))
+        m15 = np.asarray(dr.ebit_margin, float)            # EBIT after amortisation (engine convention)
+        da15 = np.asarray(dr.da, float)                     # D&A incl. amortisation
+        acq15 = p["acquisitions"][0] / p["revenue"][0]
+        capex15 = np.asarray(dr.maint_capex + dr.growth_capex, float) + acq15
+        nwc15 = np.asarray(dr.nwc, float) * g15 / (1 + g15)
+        tax15 = np.asarray(dr.tax, float)
+        g_tail = g15[-1] + (tg - g15[-1]) * np.arange(1, N - 14) / (N - 15)
+        g = np.concatenate([g15, g_tail])
+        cap_tail = (np.asarray(dr.maint_capex + dr.growth_capex, float)[-1]
+                    + share_acq * g_tail / (1 + g_tail) * dr.acq_ev_sales)
+        hold = lambda x: np.concatenate([x, np.repeat(x[-1], N - 15)])  # noqa: E731
+        paths[case] = {"growth": g, "margin": hold(m15), "da": hold(da15),
+                       "capex": np.concatenate([capex15, cap_tail]),
+                       "nwc": np.concatenate([nwc15, np.asarray(dr.nwc, float)[-1] * g_tail / (1 + g_tail)]),
+                       "tax": hold(tax15)}
+    for hc, (lo, hi) in {"Highly Conservative": ("Base", "Conservative"), "Highly Optimistic": ("Base", "Optimistic")}.items():
+        paths[hc] = {k: paths[hi][k] + 0.5 * (paths[hi][k] - paths[lo][k]) for k in ("growth", "margin")}
+        paths[hc].update({k: paths[hi][k] for k in ("da", "capex", "nwc", "tax")})
+    base = paths["Base"]
+    d = {
+        "layout": "standard", "tab": "expanse-built (assumptions.yaml)", "horizon": N,
+        "first_year": int(sheet_like["roll_base_year"]) + 1, "base": {"year": int(sheet_like["roll_base_year"]), "revenue": a.base_year.revenue.value},
+        "selected": {"growth": "Base", "margin": "Base"},
+        "growth_cases": {"periods": [[i, i] for i in range(1, N + 1)], **{c: list(map(float, paths[c]["growth"])) for c in CASES}},
+        "margin_cases": {c: float(paths[c]["margin"][-1]) for c in CASES},
+        "growth_paths": {c: list(map(float, paths[c]["growth"])) for c in CASES},
+        "margin_paths": {c: list(map(float, paths[c]["margin"])) for c in CASES},
+        "margin_y1": float(base["margin"][0]),
+        "paths": {"growth_delta": [0.0] * N, "margin_delta": [0.0] * N, "tax": list(map(float, base["tax"])),
+                  "capex_pct": list(map(float, base["capex"])), "da_pct": list(map(float, base["da"])),
+                  "nwc_pct": list(map(float, base["nwc"]))},
+        "terminal_growth": tg, "wacc": sheet_like["wacc"],
+        "balance": sheet_like["balance"], "sheet": {"value_ps": None}, "flags": [],
+        "engine_base_revenue_label": a.base_year.label,
+    }
+    return d
+
+
+# ------------------------------------------------------------------ run
+
+def _scenario_block(models: list[tuple[Model, float]], price: float, drift: float) -> dict:
+    out = {}
+    for name, p in SCEN.items():
+        pos = np.array([POS[name]], float)
+        vals, cfs = 0.0, {N: 0.0 for N in HORIZONS}
+        per_model = []
+        for m, w in models:
+            r = m.value(pos, pos)
+            vals += w * float(r["value_ps"][0])
+            for N in HORIZONS:
+                cfs[N] = cfs[N] + w * m.flows(r, N, price)
+            per_model.append({"model": m.layout, "source": m.source, "weight": w, "value_ps": _f(r["value_ps"][0]),
+                              "cagr_5y_local": _f(irr_vec(m.flows(r, 5, price))[0])})
+        row = {"probability": p, "value_today": vals, "upside_to_value": vals / price - 1, "per_model": per_model}
+        for N in HORIZONS:
+            ir = float(irr_vec(cfs[N])[0])
+            row[f"cagr_{N}y_local"] = _f(ir)
+            row[f"cagr_{N}y_eur"] = _f(to_eur(ir, drift))
+        out[name] = row
+    return out
+
+
+def _weighted(models, price, drift) -> dict:
+    out = {"value_today": 0.0}
+    cfs = {N: 0.0 for N in HORIZONS}
+    for name, p in SCEN.items():
+        pos = np.array([POS[name]], float)
+        for m, w in models:
+            r = m.value(pos, pos)
+            out["value_today"] += p * w * float(r["value_ps"][0])
+            for N in HORIZONS:
+                cfs[N] = cfs[N] + p * w * m.flows(r, N, price)
+    for N in HORIZONS:
+        ir = float(irr_vec(cfs[N])[0])
+        if np.isnan(ir) and float(np.sum(cfs[N][0][1:])) <= 0:
+            # exit value (plus any interim flows) <= 0: total loss; IRR undefined below -95% -> report -100%
+            ir = -1.0
+            out.setdefault("notes", []).append(f"{N}y: value at exit <= 0 (total loss), shown as -100%")
+        out[f"cagr_{N}y_local"] = _f(ir)
+        out[f"cagr_{N}y_eur"] = _f(to_eur(ir, drift)) if ir > -1 else -1.0
+    out["upside_to_value"] = out["value_today"] / price - 1
+    return out
+
+
+def _implied_blend(models, price) -> float:
+    """Flat rate at which the scenario-weighted, model-blended value equals the price."""
+    def val(r):
+        s = 0.0
+        for name, p in SCEN.items():
+            pos = np.array([POS[name]], float)
+            for m, w in models:
+                s += p * w * float(m.value(pos, pos, wacc=r)["value_ps"][0])
+        return s
+    lo, hi = max(m.tgr for m, _ in models) + 0.003, 0.6
+    if val(lo) < price:
+        return float("nan")
+    if val(hi) > price:
+        return hi
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if val(mid) > price else (lo, mid)
+    return (lo + hi) / 2
+
+
+def _mc(models, price, drift, n=4000, seed=11, sd=0.7071, rho=0.5) -> dict:
+    rng = np.random.default_rng(seed)
+    a = rng.normal(0, sd, n)
+    b = rho * a + math.sqrt(1 - rho ** 2) * rng.normal(0, sd, n)
+    cfs = {N: 0.0 for N in HORIZONS}
+    v = 0.0
+    for m, w in models:
+        r = m.value(a, b)
+        v = v + w * r["value_ps"]
+        for N in HORIZONS:
+            cfs[N] = cfs[N] + w * m.flows(r, N, price)
+    r5 = to_eur(irr_vec(cfs[5]), drift)
+    r10 = to_eur(irr_vec(cfs[10]), drift)
+    ok5, ok10 = r5[np.isfinite(r5)], r10[np.isfinite(r10)]
+    q = lambda x, p: _f(np.percentile(x, p)) if len(x) else None  # noqa: E731
+    return {"n": n, "seed": seed, "position_sd": sd, "axis_correlation": rho, "hurdle": HURDLE,
+            "p_gt_hurdle_5y": _f((ok5 > HURDLE).mean()), "p_gt_hurdle_10y": _f((ok10 > HURDLE).mean()),
+            "p_loss_5y": _f((ok5 < 0).mean()), "central_5y_eur_p10": q(ok5, 10), "central_5y_eur_p50": q(ok5, 50),
+            "central_5y_eur_p90": q(ok5, 90), "central_10y_eur_p50": q(ok10, 50),
+            "value_p10": q(v, 10), "value_p50": q(v, 50), "value_p90": q(v, 90),
+            "invalid_draws": int((~np.isfinite(r5)).sum())}
+
+
+def _price_for(models, target, drift, lo=None, hi=None) -> float | None:
+    """Price at which the weighted 5y EUR return equals target."""
+    p0 = models[0][0].price
+    def f(px):
+        return _weighted(models, px, drift)["cagr_5y_eur"] - target
+    lo, hi = p0 * 0.05, p0 * 20
+    try:
+        if f(lo) < 0 or f(hi) > 0:
+            return None
+    except Exception:  # noqa: BLE001
+        return None
+    for _ in range(60):
+        mid = math.sqrt(lo * hi)
+        lo, hi = (mid, hi) if f(mid) > 0 else (lo, mid)
+    return math.sqrt(lo * hi)
+
+
+def _grid_standard(m: Model) -> dict:
+    gr = {}
+    for cg in CASES:
+        gr[cg] = {cm: _f(m.value(np.array([POS[cg]]), np.array([POS[cm]]))["value_ps"][0]) for cm in CASES}
+    wt = {}
+    for dw in (-0.01, -0.005, 0.0, 0.005, 0.01):
+        row = {}
+        for dg in (-0.005, 0.0, 0.005):
+            mm = copy.copy(m)
+            mm.tgr = m.tgr + dg
+            row[f"{m.tgr + dg:.2%}"] = _f(mm.value(np.array([0.0]), np.array([0.0]), wacc=m.W1 + dw)["value_ps"][0])
+        wt[f"{m.W1 + dw:.2%}"] = row
+    return {"growth_x_margin": gr, "wacc_x_tgr": wt}
+
+
+def _grid_serial(m: Model) -> dict:
+    gr = {}
+    for ca in CASES:
+        gr[ca] = {cb: _f(m.value(np.array([POS[ca]]), np.array([POS[cb]]))["value_ps"][0]) for cb in CASES}
+    z = np.array([0.0])
+    ex = {str(e): _f(m.value(z, z, excess_end=e)["value_ps"][0]) for e in (15, 20, 25)}
+    ex["none"] = _f(m.value(z, z, excess_end=0)["value_ps"][0])
+    fl = {"decaying (sheet)": _f(m.value(z, z, wacc_flat=False)["value_ps"][0]),
+          "flat": _f(m.value(z, z, wacc_flat=True)["value_ps"][0])}
+    return {"rr_x_roic": gr, "excess_returns_end_year": ex, "wacc_path": fl}
+
+
+def _flags(t, main: Model, models, u, d_sheet, results) -> list[str]:
+    fl = []
+    z = np.array([0.0])
+    r = main.value(z, z)
+    share20 = float((r["pv"][0, 20:].sum() + r["pv_tv"][0]) / r["ev"][0])
+    if share20 > 0.5:
+        fl.append(f"REVIEW {share20:.0%} of the main model's value comes after year 20 (cash flows years 21+ and terminal value)")
+    if main.layout == "serial":
+        reinv = r["reinvestment"][0]
+        if reinv[19] / reinv[0] > 5:
+            fl.append(f"REVIEW capital deployed per year rises ×{reinv[19] / reinv[0]:.1f} by year 20 "
+                      f"({reinv[0]:,.0f} → {reinv[19]:,.0f}m): check the deal market can absorb it at the assumed ROIC")
+        ebit0 = _v(u["roll_forward"]["base_ebit"])
+        evm = float(r["ev"][0]) / ebit0
+        if evm > 35:
+            fl.append(f"REVIEW implied EV / base-year EBITA {evm:.0f}x > 35x")
+        ro = main.ro_tab.get("Base")
+        if ro is not None and ro[-1] > main.W1 + 0.02:
+            fl.append(f"INFO ROIC still {ro[-1]:.1%} in year {main.N} vs WACC {main.W1:.1%}: excess returns never end "
+                      "(see the excess-returns sensitivity)")
+    else:
+        ebit0 = main.base * float(main.tables["Base"][1][0])
+        k = main.k
+        rev_sheet = (d_sheet.get("sheet") or {}).get("revenue") or []
+        if k >= 1 and len(rev_sheet) >= k and rev_sheet[k - 1]:
+            beat = main.base / rev_sheet[k - 1] - 1
+            if abs(beat) > 0.10:
+                u0 = copy.deepcopy(u)
+                u0["roll_forward"] = {**u["roll_forward"], "base_revenue": {"value": rev_sheet[k - 1]}}
+                v_sheetbase = float(Model(d_sheet, u0).value(z, z)["value_ps"][0])
+                ok = u["roll_forward"].get("growth_from_actual_base_confirmed")
+                fl.append(f"{'INFO' if ok else 'REVIEW'} base-year revenue {main.base:,.0f} is {beat:+.0%} vs the sheet's own "
+                          f"{main.base_year}E {rev_sheet[k - 1]:,.0f}; your growth rates compound from the new base. Base value "
+                          f"{float(r['value_ps'][0]):,.1f} vs {v_sheetbase:,.1f} on the sheet's {main.base_year}E"
+                          + (f" (the user confirmed {ok})" if ok else " — ask the user whether the user's year-1+ growth still holds"))
+        evm = float(r["ev"][0]) / max(ebit0, 1e-9)
+        if evm > 35:
+            fl.append(f"INFO implied EV / year-1 EBIT {evm:.0f}x")
+        hist_m = [h.get("margin") for h in (d_sheet.get("history") or {}).values()
+                  if isinstance(h, dict) and h.get("margin") is not None]
+        if not hist_m and d_sheet.get("history", {}).get("peak_margin") is not None:
+            hist_m = [d_sheet["history"]["peak_margin"]]
+        tgt = d_sheet["margin_cases"].get("Base")
+        if hist_m and tgt is not None and tgt > max(hist_m) + 0.005:
+            fl.append(f"INFO base terminal margin {tgt:.1%} above the best historical margin in the sheet {max(hist_m):.1%}")
+        if any(abs(x) > 1e-5 for x in d_sheet["paths"].get("margin_delta") or []):
+            # compare like with like: the main model's inputs (overrides included) with vs without the hard-codes
+            alt = apply_overrides(main.d, [{"key": "zero_deltas", "value": True}])
+            v0 = float(Model(alt, u).value(z, z)["value_ps"][0])
+            fl.append(f"FLAG hard-coded margin edits in the sheet are kept (your): value {float(r['value_ps'][0]):,.1f} "
+                      f"vs {v0:,.1f} without them")
+    if len(models) > 1:
+        v = [float(m.value(z, z)["value_ps"][0]) for m, _ in models]
+        gap = v[1] / v[0] - 1
+        if abs(gap) > 0.25:
+            fl.append(f"REVIEW cross-check differs from the main model by {gap:+.0%} (base case {v[0]:,.1f} vs {v[1]:,.1f})")
+    for k, x in u["facts"].items():
+        if isinstance(x, dict) and x.get("date"):
+            age = (dt.date.today() - dt.date.fromisoformat(str(x["date"]))).days
+            if age > 100:
+                fl.append(f"STALE fact {k} dated {x['date']} ({age} days)")
+    for k, x in u["roll_forward"].items():
+        if isinstance(x, dict) and x.get("replace_by"):
+            due = dt.date.fromisoformat(str(x["replace_by"]))
+            if dt.date.today() > due:
+                fl.append(f"STALE roll_forward.{k} is an estimate past its replace_by date {due}: replace with the reported figure")
+            else:
+                fl.append(f"INFO roll_forward.{k} includes a Q4 estimate; replace with the reported figure by {due}")
+    rep = (d_sheet.get("reproduction") or {})
+    if d_sheet.get("sheet", {}).get("value_ps") is not None and not rep.get("ok", False):
+        fl.append(f"ERROR the engine does not reproduce your sheet ({rep})")
+    for f in d_sheet.get("flags") or []:
+        fl.append(f"SHEET {f}")
+    m1f = u["roll_forward"].get("margin_y1")
+    if m1f is not None and main.layout == "standard":
+        fl.append(f"INFO starting margin set to the latest reported {_v(m1f):.1%} on the sheet's definition "
+                  f"(sheet {d_sheet.get('margin_y1', float('nan')):.1%}); year-30 targets and case spread kept")
+    if u.get("main_source") == "broker":
+        fl.append("INFO main model is the EXPANSE-BUILT BROKER MODEL (broker.yaml: accounts, balances x rate spread, commissions, "
+                  "costs, required capital); judgement inputs are Expanse's until the user reviews them")
+    elif u.get("main_source", "user") != "user":
+        fl.append("INFO main model is EXPANSE-BUILT in your structure (no tab in your sheets); judgement inputs are "
+                  "Expanse's until the user adds a tab or reviews them")
+    return fl
+
+
+def build_models(t: str, u: dict | None = None, extra_overrides: list | None = None):
+    u = copy.deepcopy(u or load_unified(t))
+    allov = list(u.get("overrides") or []) + list(extra_overrides or [])
+    # fact.<name> / roll.<name> overrides edit the facts or roll-forward for every model (used by contrast items)
+    for o in [o for o in allov if o["key"].startswith(("fact.", "roll."))]:
+        grp, name = o["key"].split(".", 1)
+        tgt = u["facts" if grp == "fact" else "roll_forward"]
+        if isinstance(tgt.get(name), dict):
+            tgt[name] = {**tgt[name], "value": o["value"]}
+        else:
+            tgt[name] = o["value"]
+    allov = [o for o in allov if not o["key"].startswith(("fact.", "roll."))]
+    bkov = [o for o in allov if o["key"].startswith("broker.")]
+    allov = [o for o in allov if not o["key"].startswith("broker.")]
+    dd = load_sheet_optional(t)
+    main_layout = u["main"]
+    main_src = u.get("main_source", "user")
+    d_main = load_main_input(t, main_layout, main_src, bkov)
+    d_main = apply_overrides(d_main, [o for o in allov if o.get("model", main_layout) == main_layout])
+    main = Model(d_main, u, main_src)
+    models = [(main, 1.0)]
+    cc = u.get("cross_check")
+    if cc:
+        lay, src = cc["model"], cc.get("source", "user")
+        if src == "user":
+            d_x = dd[lay]
+        elif lay == "serial":
+            d_x = load_serial_expanse(t)
+        elif (company_dir(t) / "standard_expanse.yaml").exists():
+            d_x = load_standard_expanse(t)
+        else:
+            like = {"terminal_growth": main.tgr, "wacc": {**d_main["wacc"], **d_main.get("_wacc_ov", {})},
+                    "balance": d_main["balance"], "roll_base_year": u["roll_forward"]["base_year"]}
+            d_x = standard_from_engine(t, like)
+        d_x = apply_overrides(d_x, [o for o in allov if o.get("model") == lay])
+        ux = copy.deepcopy(u)
+        rf = ux["roll_forward"]
+        if lay == "standard" and src != "user":
+            rf["base_revenue"] = rf.get("base_revenue") or {"value": d_x["base"]["revenue"]}
+        if lay == "standard" and src == "user" and "base_revenue" not in rf:
+            raise ValueError("cross-check standard model needs roll_forward.base_revenue")
+        if lay == "serial" and "base_ebit" not in rf:
+            raise ValueError("cross-check serial model needs roll_forward.base_ebit")
+        cross = Model(d_x, ux, src)
+        if src != "user":       # same discount rate as the main model (your CAPM)
+            cross.W1 = main.W1
+            cross.wacc_detail = main.wacc_detail
+        w = cc.get("weight", 0.3)
+        models = [(main, 1 - w), (cross, w)]
+    return u, dd, main, models
+
+
+def contrast_impacts(t: str, u: dict, base_models) -> list[dict]:
+    out = []
+    price = base_models[0][0].price
+    drift = (u.get("currency") or {}).get("fx_drift_vs_eur", 0.0)
+    w0 = _weighted(base_models, price, drift)
+    for c in u.get("contrast") or []:
+        if c.get("accepted"):
+            out.append({**{k: c.get(k) for k in ("name", "user", "expanse", "evidence", "proposed", "decision", "decided")},
+                        "value_change": None, "delta_5y_pts": None, "note": "accepted by the user: now an override (in the base)"})
+            continue
+        try:
+            _, _, _, ms = build_models(t, u, c.get("apply") or [])
+            w1 = _weighted(ms, price, drift)
+            out.append({**{k: c.get(k) for k in ("name", "user", "expanse", "evidence", "proposed", "decision", "decided",
+                                                  "cio", "valid_as_of", "withdrawn", "note", "refreshed")},
+                        "value_change": w1["value_today"] / w0["value_today"] - 1,
+                        "value_ps": w1["value_today"], "cagr_5y_eur": w1["cagr_5y_eur"],
+                        "delta_5y_pts": 100 * (w1["cagr_5y_eur"] - w0["cagr_5y_eur"])})
+        except Exception as e:  # noqa: BLE001
+            out.append({"name": c.get("name"), "error": f"{type(e).__name__}: {e}"})
+    return out
+
+
+def bridge(t: str) -> list[dict]:
+    """Main model, your selected case: sheet as built → current facts (no roll) → rolled forward → overrides →
+    25/50/25 scenarios → cross-check blend. Values per share in price currency."""
+    u = load_unified(t)
+    lay = u["main"]
+    d = load_main_input(t, lay, u.get("main_source", "user"))
+    z = np.array([0.0])
+    if d["sheet"].get("value_ps") is None:
+        out = [{"step": "your sheet: none (main model Expanse-built in your structure)", "value_ps": None}]
+        _, _, main, models = build_models(t)
+        zz = np.array([0.0])
+        out.append({"step": "Expanse-built Base case at current facts", "value_ps": _f(main.value(zz, zz)["value_ps"][0])})
+        sc = sum(p * float(main.value(np.array([POS[n]]), np.array([POS[n]]))["value_ps"][0]) for n, p in SCEN.items())
+        out.append({"step": "+ scenario weighting Conservative/Base/Optimistic 25/50/25", "value_ps": sc})
+        if len(models) > 1:
+            bl = sum(p * w * float(m.value(np.array([POS[n]]), np.array([POS[n]]))["value_ps"][0])
+                     for n, p in SCEN.items() for m, w in models)
+            out.append({"step": f"+ cross-check blend ({models[1][0].layout}/{models[1][0].source} {models[1][1]:.0%})",
+                        "value_ps": bl})
+        return out
+    out = [{"step": "your sheet as built", "value_ps": d["sheet"]["value_ps"]}]
+    sel = POS[d["selected"]["growth" if lay == "standard" else "rr"]]
+    zz = np.array([float(sel)])
+    u0 = copy.deepcopy(u)
+    u0["roll_forward"] = {"base_year": d["base"]["year"],
+                          **({"base_revenue": d["base"]["revenue"]} if lay == "standard" else
+                             {"base_ebit": d["base"]["ebit"], "tax": d["base"]["tax"]})}
+    u0["overrides"] = []
+    # one fact at a time, from the sheet's own balance sheet to today's facts (each step's effect is visible)
+    b = d.get("balance") or {}
+    sheet_f = {"price": b.get("price"), "reporting_to_price": b.get("price_multiplier"), "shares": b.get("shares"),
+               "debt": b.get("debt"), "cash": b.get("cash"), "other_claims": 0.0}
+    if all(v is not None for v in sheet_f.values()):
+        cur = {k: _v(u["facts"].get(k) or 0.0) or 0.0 for k in sheet_f}
+        f = dict(sheet_f)
+        names = {"price": "price (moves the WACC equity weight only)", "reporting_to_price": "FX (reporting → price currency)", "shares": "share count",
+                 "debt": "debt", "cash": "cash", "other_claims": "other claims"}
+        for k in ("price", "reporting_to_price", "shares", "debt", "cash", "other_claims"):
+            f[k] = cur[k]
+            if abs((sheet_f[k] or 0) - (cur[k] or 0)) < 1e-9:
+                continue
+            uf = copy.deepcopy(u0)
+            uf["facts"] = {**uf["facts"], **{kk: {"value": vv} for kk, vv in f.items()}}
+            fmt = (lambda x: f"{x:,.4f}") if k == "reporting_to_price" else (lambda x: f"{x:,.1f}")
+            out.append({"step": f"+ {names[k]} {fmt(sheet_f[k] or 0)} → {fmt(cur[k] or 0)}",
+                        "value_ps": _f(Model(d, uf).value(zz, zz)["value_ps"][0]), "fact": k})
+    else:
+        m0 = Model(d, u0)
+        out.append({"step": "+ current price, shares, debt, cash, claims, FX (WACC weights at today's market value)",
+                    "value_ps": _f(m0.value(zz, zz)["value_ps"][0])})
+    u1 = copy.deepcopy(u)
+    u1["overrides"] = []
+    has_m1 = lay == "standard" and u1["roll_forward"].get("margin_y1") is not None
+    m1y = u1["roll_forward"].pop("margin_y1", None)
+    m1 = Model(d, u1)
+    out.append({"step": f"+ roll forward to base year {u['roll_forward']['base_year']} (year 1 = {u['roll_forward']['base_year'] + 1})",
+                "value_ps": _f(m1.value(zz, zz)["value_ps"][0])})
+    if has_m1:
+        u1["roll_forward"]["margin_y1"] = m1y
+        m1b = Model(d, u1)
+        out.append({"step": f"+ starting margin = latest reported {_v(m1y):.1%} (your sheet {d.get('margin_y1', 0):.1%}; year-30 targets kept)",
+                    "value_ps": _f(m1b.value(zz, zz)["value_ps"][0])})
+    _, _, main, models = build_models(t)
+    if u.get("overrides"):
+        # one override at a time, in file order (each step's effect is visible)
+        acc = []
+        for o in u["overrides"]:
+            acc.append(o)
+            uo = copy.deepcopy(u)
+            uo["overrides"] = list(acc)
+            _, _, mo, _ = build_models(t, uo)
+            lab = o.get("bridge_label") or f"{o['key']} = {o.get('value')}"
+            out.append({"step": f"+ override: {lab}", "value_ps": _f(mo.value(zz, zz)["value_ps"][0])})
+    # bridge_steps in unified.yaml: extra measured steps after the overrides (e.g. a lease proposal), not applied
+    for b_ in u.get("bridge_steps") or []:
+        _, _, mb, _ = build_models(t, u, b_["apply"])
+        out.append({"step": f"  (proposal, not applied) {b_['label']}", "value_ps": _f(mb.value(zz, zz)["value_ps"][0])})
+    sc = sum(p * float(main.value(np.array([POS[n]]), np.array([POS[n]]))["value_ps"][0]) for n, p in SCEN.items())
+    out.append({"step": "+ scenario weighting Conservative/Base/Optimistic 25/50/25", "value_ps": sc})
+    if len(models) > 1:
+        bl = sum(p * w * float(m.value(np.array([POS[n]]), np.array([POS[n]]))["value_ps"][0])
+                 for n, p in SCEN.items() for m, w in models)
+        out.append({"step": f"+ cross-check blend ({models[1][0].layout}/{models[1][0].source} {models[1][1]:.0%})",
+                    "value_ps": bl})
+    return out
+
+
+def ustress(t: str, cases: list[str]) -> list[str]:
+    """In-memory stress of the unified model. Each case: 'key=value;key=value' using override keys (wacc.value,
+    wacc.beta, terminal_growth, path_base.growth={1:0.2,5:0.15}, path_base.roic=..., fact.other_claims=..., roll.base_revenue=...,
+    excess_end=25, wacc_flat=true, scale.nwc_pct=0.5, model=serial to target the cross-check). Values are YAML.
+    Nothing is written."""
+    u, _, _, models = build_models(t)
+    price = models[0][0].price
+    drift = (u.get("currency") or {}).get("fx_drift_vs_eur", 0.0)
+    w0 = _weighted(models, price, drift)
+    out = [f"{t} unified base: value {w0['value_today']:,.2f} | upside {w0['upside_to_value']:+.1%} | 5y EUR {_p1(w0['cagr_5y_eur'])}"]
+    cum = []
+    for case in cases:
+        ovs = []
+        for part in case.split(";"):
+            k, v = part.split("=", 1)
+            o = {"key": k.strip(), "value": yaml.safe_load(v)}
+            if "@" in o["key"]:
+                o["key"], o["model"] = o["key"].split("@", 1)
+            ovs.append(o)
+        cum += ovs
+        _, _, _, ms = build_models(t, u, ovs)
+        w1 = _weighted(ms, price, drift)
+        out.append(f"  {case}: value {w1['value_today']:,.2f} ({_rel(w1['value_today'], w0['value_today'])}) | "
+                   f"5y EUR {_p1(w1['cagr_5y_eur'])} ({_dpts(w1['cagr_5y_eur'], w0['cagr_5y_eur'])})")
+    if len(cases) > 1:
+        _, _, _, ms = build_models(t, u, cum)
+        w1 = _weighted(ms, price, drift)
+        out.append(f"  ALL cumulative: value {w1['value_today']:,.2f} | 5y EUR {_p1(w1['cagr_5y_eur'])} "
+                   f"({_dpts(w1['cagr_5y_eur'], w0['cagr_5y_eur'])})")
+    return out
+
+
+def _p1(x):
+    return "n/a" if x is None else f"{x:.1%}"
+
+
+def _dpts(a, b):
+    return "n/a" if a is None or b is None else f"{100 * (a - b):+.1f} pts"
+
+
+def _rel(a, b):
+    return "n/a" if not b else (f"{a / b - 1:+.1%}" if b > 0 else f"{a - b:+,.2f} abs")
+
+
+def run_unified(t: str, mc: bool = True) -> dict:
+    u, dd, main, models = build_models(t)
+    price = main.price
+    drift = (u.get("currency") or {}).get("fx_drift_vs_eur", 0.0)
+    scen = _scenario_block(models, price, drift)
+    weighted = _weighted(models, price, drift)
+    irr_lr = _implied_blend(models, price)
+    mcout = _mc(models, price, drift) if mc else {}
+    z = np.array([0.0])
+    # your sheet as built (no updates) for the three-way comparison; None when the main model is Expanse-built
+    d_raw = load_main_input(t, u["main"], u.get("main_source", "user"))
+    sheet_v = d_raw["sheet"].get("value_ps")
+    sheet_price = (d_raw.get("balance") or {}).get("price")
+    per_model = []
+    for m, w in models:
+        r = m.value(z, z)
+        per_model.append({"model": m.layout, "source": m.source, "weight": w,
+                          "base_value_ps": _f(r["value_ps"][0]), "wacc": m.W1, "tgr": m.tgr,
+                          "share_value_after_y20": _f((r["pv"][0, 20:].sum() + r["pv_tv"][0]) / r["ev"][0]),
+                          "pv_tv_share": _f(r["pv_tv"][0] / r["ev"][0]),
+                          "implied_irr_base": _f(m.implied_irr(0.0, 0.0))})
+    grids = _grid_standard(main) if main.layout == "standard" else _grid_serial(main)
+    flags = _flags(t, main, models, u, d_raw, None)
+    eng = None
+    try:
+        from .portfolio import latest_result
+        er = latest_result(t, prefer_unified=False)
+        if er:
+            mk = er.get("market") or {}
+            # engine values are in the reporting currency; express them per share in the price currency
+            conv = (mk.get("price") / mk["price_reporting_ccy"]) if mk.get("price_reporting_ccy") else 1.0
+            v = er["weighted"]["central"]["value_today"] * conv
+            eng = {"run": er["run"], "central_5y_eur": er["weighted"]["central"]["cagr_5y_eur"],
+                   "irr_long_run_eur": (er.get("market") or {}).get("irr_long_run_eur"),
+                   "central_10y_eur": er["weighted"]["central"].get("cagr_10y_eur"),
+                   "p_gt_15": (er.get("monte_carlo") or {}).get("p_gt_hurdle_5y"),
+                   "value_today": v, "upside": v / mk["price"] - 1 if mk.get("price") else None,
+                   "wacc": mk.get("wacc"), "price": mk.get("price")}
+    except Exception:  # noqa: BLE001
+        pass
+    contrast = contrast_impacts(t, u, models) if u.get("contrast") else []
+    # CIO view: your unified model + every proposed change applied together (one set, no double counts by
+    # construction: proposals are written as alternatives to each other only when marked `proposed: true` once)
+    cio = None
+    # proposals marked `cio: false` are alternatives to another proposal (shown, not stacked)
+    props = [c for c in (u.get("contrast") or []) if c.get("proposed") and c.get("cio", True)]
+    if props:
+        try:
+            ovs = [o for c in props for o in (c.get("apply") or [])]
+            _, _, _, ms = build_models(t, u, ovs)
+            wc = _weighted(ms, price, drift)
+            lr = _implied_blend(ms, price)
+            cio = {"items": [c["name"] for c in props], "value_today": wc["value_today"],
+                   "upside": wc["upside_to_value"], "cagr_5y_eur": wc["cagr_5y_eur"], "cagr_10y_eur": wc["cagr_10y_eur"],
+                   "irr_long_run_eur": _f(to_eur(lr, drift)) if lr == lr else None,
+                   "price_for_15pct": _price_for(ms, 0.15, drift)}
+        except Exception as e:  # noqa: BLE001
+            cio = {"error": f"{type(e).__name__}: {e}"}
+    bz = {"price": price, "currency": u["currency"]["price"],
+          "price_for_12pct": _price_for(models, 0.12, drift), "price_for_15pct": _price_for(models, 0.15, drift)}
+    return {"u": u, "main": main, "models": models, "scenarios": scen, "weighted": weighted, "bridge": bridge(t),
+            "irr_long_run": irr_lr, "irr_long_run_eur": _f(to_eur(irr_lr, drift)) if irr_lr == irr_lr else None,
+            "monte_carlo": mcout, "per_model": per_model, "grids": grids, "flags": flags,
+            "sheet": {"value_ps": sheet_v, "price": sheet_price, "upside": d_raw["sheet"].get("upside"),
+                      "wacc": (d_raw.get("wacc") or {}).get("value") if sheet_v is not None else None,
+                      "tab": d_raw["tab"], "main_source": u.get("main_source", "user")},
+            "engine": eng, "cio_view": cio, "contrast": contrast, "buyzone": bz, "drift": drift}
+
+
+# ------------------------------------------------------------------ results.json (portfolio-compatible)
+
+def results_json(t: str, R: dict) -> dict:
+    from .io import load_assumptions, load_quality
+    from .quality import optionality_score, quality_score, ranking_score
+
+    u, main = R["u"], R["main"]
+    try:
+        a = load_assumptions(t)
+        sleeve = a.sleeve
+    except Exception:  # noqa: BLE001
+        a, sleeve = None, u.get("sleeve", "core")
+    # confidence: the analyst's rating from assumptions.yaml, capped by the latest engine run's caps (same evidence)
+    conf = {"analyst": "medium", "final": "medium", "rationale": "", "caps": []}
+    if a is not None:
+        conf = {"analyst": a.confidence.rating, "final": a.confidence.rating, "rationale": a.confidence.rationale, "caps": []}
+    try:
+        from .portfolio import latest_result
+        er = latest_result(t, prefer_unified=False)
+        if er and er.get("confidence"):
+            conf["final"], conf["caps"] = er["confidence"].get("final", conf["final"]), er["confidence"].get("caps", [])
+    except Exception:  # noqa: BLE001
+        pass
+    if u.get("confidence"):
+        conf = {**conf, **u["confidence"]}
+    q = load_quality(t)
+    Q = quality_score(q) if q else None
+    central = R["weighted"]["cagr_5y_eur"]
+    rank, opt = None, None
+    if q is not None:
+        if sleeve == "optionality" and q.optionality:
+            opt = q.optionality.model_dump()
+            rank = optionality_score(central, q.optionality.evidence_strength, q.optionality.thesis_health)
+        elif sleeve != "optionality":
+            rank = ranking_score(central, Q)
+    sc = R["scenarios"]
+    case = lambda s: {k: v for k, v in s.items() if k != "per_model"}  # noqa: E731
+    return {
+        "ticker": t, "model": "unified", "as_of": str(u.get("as_of")), "run_date": str(dt.date.today()),
+        "variant": f"unified_{main.layout}", "sleeve": sleeve,
+        "scenarios": {k: {"probability": v["probability"], "central": case(v), "per_model": v["per_model"]}
+                      for k, v in sc.items()},
+        "weighted": {"central": R["weighted"], "strict": case(sc["Conservative"]), "upper": case(sc["Optimistic"])},
+        "irr_long_run": R["irr_long_run"], "irr_long_run_eur": R["irr_long_run_eur"],
+        "monte_carlo": R["monte_carlo"], "confidence": conf,
+        "market": {"price": main.price, "currency": u["currency"]["price"], "price_date": str(u["facts"]["price"].get("date")),
+                   "shares_diluted_m": main.shares, "debt_m": main.debt, "cash_m": main.cash, "other_claims_m": main.claims,
+                   "wacc": main.W1, "wacc_detail": main.wacc_detail, "terminal_growth": main.tgr,
+                   "reporting_to_price": main.mult},
+        "per_model": R["per_model"], "sensitivities": R["grids"], "flags": R["flags"],
+        "three_way": {"user_sheet": R["sheet"], "expanse_engine": R["engine"],
+                      "unified": {"value_today": R["weighted"]["value_today"], "upside": R["weighted"]["upside_to_value"],
+                                  "cagr_5y_eur": central, "irr_long_run_eur": R["irr_long_run_eur"]},
+                      "cio_view": R.get("cio_view")},
+        "cio_view": R.get("cio_view"),
+        "contrast": R["contrast"], "bridge": R["bridge"], "quality_score": Q, "ranking_score": rank, "optionality": opt,
+        "buyzone": R["buyzone"],
+    }
+
+
+# ------------------------------------------------------------------ init
+
+def init_unified(t: str, force: bool = False) -> Path:
+    """Write companies/<T>/unified.yaml with facts pre-filled from assumptions.yaml and the latest price snapshot.
+    The base-year fact (2026E) is left TODO for the modeler (9M reported + Q4 estimate, with source)."""
+    cd = company_dir(t)
+    p = cd / "unified.yaml"
+    if p.exists() and not force:
+        raise FileExistsError(f"{p} exists (use --force)")
+    dd = load_sheet_optional(t)
+    books = [b for b in ("serial", "standard") if b in dd and isinstance(dd[b], dict) and "error" not in dd[b]]
+    main_source = "user"
+    if not books:
+        # no tab in your sheets: main model Expanse-built in your structure
+        main_source = "expanse"
+        has_serial = (cd / "serial_expanse.yaml").exists()
+        has_std = (cd / "standard_expanse.yaml").exists()
+        if not (has_serial or has_std):
+            tpl = root_dir() / "companies" / "_TEMPLATE" / "standard_expanse.yaml"
+            (cd / "standard_expanse.yaml").write_text(tpl.read_text().replace("TICKER", cd.name))
+            has_std = True
+        main = "serial" if (cd.name in _serial_default() and has_serial) or not has_std else "standard"
+        cross = None
+        if main == "standard" and has_serial:
+            cross = {"model": "serial", "source": "expanse", "weight": 0.3}
+        elif main == "serial":
+            cross = {"model": "standard", "source": "expanse", "weight": 0.3}
+        d = load_serial_expanse(t) if main == "serial" else load_standard_expanse(t)
+        bal = d.get("balance") or {}
+        bal = {"price": bal.get("price"), "shares": bal.get("shares"), "debt": bal.get("debt"), "cash": bal.get("cash"),
+               "price_multiplier": bal.get("price_multiplier", 1.0)}
+        dd = {main: {**d, "balance": bal}}
+        books = [main]
+    else:
+        main = "serial" if (cd.name in _serial_default() and "serial" in books) else ("standard" if "standard" in books else books[0])
+        cross = None
+        if "serial" in books and "standard" in books:
+            cross = {"model": "standard" if main == "serial" else "serial", "source": "user", "weight": 0.3}
+        elif main == "serial":
+            cross = {"model": "standard", "source": "expanse", "weight": 0.3}
+        elif (cd / "serial_expanse.yaml").exists():
+            cross = {"model": "serial", "source": "expanse", "weight": 0.3}
+    d = dd[main]
+    bal = d["balance"]
+    facts = {
+        "price": {"value": bal["price"], "source": "your sheet (STALE until refreshed)", "date": None, "type": "reported"},
+        "shares": {"value": bal["shares"], "source": "your sheet", "date": None, "type": "reported"},
+        "debt": {"value": bal["debt"], "source": "your sheet", "date": None, "type": "reported"},
+        "cash": {"value": bal["cash"], "source": "your sheet", "date": None, "type": "reported"},
+        "other_claims": {"value": 0.0, "source": "TODO minorities at market, earn-outs, holdbacks", "date": None, "type": "calc"},
+        "reporting_to_price": {"value": bal.get("price_multiplier") or 1.0, "source": "your sheet", "date": None, "type": "reported"},
+    }
+    ccy = {"reporting": None, "price": None, "fx_drift_vs_eur": 0.0}
+    try:
+        a = yaml.safe_load((cd / "assumptions.yaml").read_text())
+        m = a["market"]
+        facts["price"] = {**m["price"], "user": bal["price"]}
+        facts["shares"] = {**m["shares_diluted"], "user": bal["shares"]}
+        if m.get("other_claims"):
+            facts["other_claims"] = {k: m["other_claims"][k] for k in ("value", "source", "date", "type")}
+        ccy = {"reporting": a["reporting_currency"], "price": m["trading_currency"],
+               "fx_drift_vs_eur": (a.get("fx") or {}).get("drift_reporting_vs_eur", (a.get("fx") or {}).get("drift_trading_vs_eur", 0.0))}
+        fx = m["fx_trading_to_reporting"]["value"]
+        facts["reporting_to_price"] = {"value": round(1 / fx, 6), "source": f"1 / fx_trading_to_reporting ({m['fx_trading_to_reporting'].get('source')})",
+                                       "date": m["fx_trading_to_reporting"].get("date"), "type": "calc", "user": bal.get("price_multiplier")}
+    except FileNotFoundError:
+        pass
+    facts["debt"]["user"] = bal["debt"]
+    facts["cash"]["user"] = bal["cash"]
+    rf = {"base_year": 2026}
+    if main == "standard":
+        rf["base_revenue"] = "TODO"
+    else:
+        rf["base_ebit"] = "TODO"
+        rf["tax"] = d["base"].get("tax", 0.21)
+    if main_source != "user":
+        for k in ("price", "shares", "debt", "cash", "reporting_to_price"):
+            if isinstance(facts.get(k), dict):
+                facts[k].pop("user", None)
+    doc = {"ticker": cd.name, "as_of": str(dt.date.today()), "main": main, "main_source": main_source, "cross_check": cross,
+           "currency": ccy, "facts": facts, "roll_forward": rf, "overrides": [], "contrast": []}
+    p.write_text("# Unified DCF inputs (frameworks/dcf.md §Unified). your judgement inputs come from sheet_dcf.yaml;\n"
+                 "# only facts, the roll-forward base and explicit overrides live here. contrast = reported, not applied.\n"
+                 + yaml.safe_dump(doc, sort_keys=False, allow_unicode=True, width=120))
+    return p
+
+
+def check_todo(u: dict) -> list[str]:
+    from .draft import count_todos
+    return count_todos(u)

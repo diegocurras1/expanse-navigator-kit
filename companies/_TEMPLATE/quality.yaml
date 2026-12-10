@@ -1,0 +1,16 @@
+# TICKER — quality framework (frameworks/quality.md). Each factor needs evidence plus why_not_higher and why_not_lower.
+ticker: TICKER
+as_of: 2026-01-01
+moat_sentence: "One sentence."
+moat_trend: stable                  # widening | stable | narrowing
+factors:
+  growth_runway:      {score: 3, evidence: [{text: "", type: reported, source: ""}], why_not_higher: "", why_not_lower: ""}
+  durability:         {score: 3, evidence: [{text: "", type: reported, source: ""}], why_not_higher: "", why_not_lower: ""}
+  moat:               {score: 3, evidence: [{text: "", type: reported, source: ""}], why_not_higher: "", why_not_lower: ""}
+  margins_fcf:        {score: 3, evidence: [{text: "", type: reported, source: ""}], why_not_higher: "", why_not_lower: ""}
+  economic_spread:    {score: 3, evidence: [{text: "", type: reported, source: ""}], why_not_higher: "", why_not_lower: ""}
+  dependencies:       {score: 3, evidence: [{text: "", type: reported, source: ""}], why_not_higher: "", why_not_lower: ""}
+  capital_allocation: {score: 3, evidence: [{text: "", type: reported, source: ""}], why_not_higher: "", why_not_lower: ""}
+  governance:         {score: 3, evidence: [{text: "", type: reported, source: ""}], why_not_higher: "", why_not_lower: ""}
+  balance_sheet:      {score: 3, evidence: [{text: "", type: reported, source: ""}], why_not_higher: "", why_not_lower: ""}
+# optionality: {evidence_strength: 0.5, thesis_health: 1.0, rationale: ""}   # optionality sleeve only

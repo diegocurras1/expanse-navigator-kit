@@ -1,0 +1,45 @@
+{
+  "ticker": "GOOGL",
+  "built": "2026-12-10T17:48:52",
+  "local": [],
+  "sec_filings": [
+    {
+      "form": "10-K",
+      "date": "2026-02-05",
+      "acc": "0001652044-26-000018",
+      "doc": "goog-20251231.htm",
+      "url": "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000018/goog-20251231.htm",
+      "text": "sec_10-K_2026-02-05.txt"
+    },
+    {
+      "form": "10-Q",
+      "date": "2026-10-29",
+      "acc": "0001652044-26-000084",
+      "doc": "goog-20260930.htm",
+      "url": "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000084/goog-20260930.htm",
+      "text": "sec_10-Q_2026-10-29.txt"
+    },
+    {
+      "form": "8-K",
+      "date": "2026-11-24",
+      "acc": "0001193125-26-475973",
+      "doc": "d91615d8k.htm",
+      "url": "https://www.sec.gov/Archives/edgar/data/1652044/000119312526475973/d91615d8k.htm",
+      "text": "sec_8-K_2026-11-24.txt"
+    }
+  ],
+  "snapshots": [
+    "price_2026-12-10.json"
+  ],
+  "latest_local_period": null,
+  "images_needing_text": [],
+  "screenshots": {
+    "folder": "companies/GOOGL/screenshots",
+    "count": 0,
+    "pending_import": false
+  },
+  "notes": [
+    "Images cannot be read by the model: run `expanse ocr <file> <T>` or ask the user for text/CSV.",
+    "your own commentary docs are checklists only (never inputs)."
+  ]
+}

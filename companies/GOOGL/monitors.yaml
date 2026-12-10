@@ -1,0 +1,45 @@
+# DEMO — illustrative inputs built from public filings for teaching. Not the author's model, not a recommendation.
+# GOOGL — monitoring indicators. The earnings monitor checks each one every quarter.
+# direction: higher_is_better | lower_is_better. supports: value that supports the thesis. breaks: value that hits a thesis-break signal.
+as_of: 2026-12-10
+indicators:
+  - name: "Google Services revenue growth"
+    metric: "Google Services revenue YoY growth, quarterly"
+    direction: higher_is_better
+    supports: 0.08
+    breaks: 0.0
+    source: "10-Q segment revenue; Q3-26 Services +11% (10-Q L681)"
+    note: "Thesis wrong if AI answer engines shrink Services revenue YoY for two consecutive quarters"
+    test: {period: quarter, rule: consecutive_2, due: "2027-07-31", strict: true}
+    last: 0.11
+    last_period: Q3-2026
+  - name: "Google Cloud operating margin"
+    metric: "Google Cloud operating income / Cloud revenue, LTM"
+    direction: higher_is_better
+    supports: 0.20
+    breaks: 0.10
+    source: "10-Q segment operating income; Cloud 11.1bn in Q3-26 (10-Q L733)"
+    note: "Thesis wrong if Cloud LTM operating margin falls below 10% (AI capacity sold at sub-economic prices)"
+    test: {period: ltm, rule: single, due: "2027-10-31", strict: true}
+    last: null
+    last_period: null
+  - name: "Capex intensity"
+    metric: "Purchases of property and equipment / revenue, fiscal year"
+    direction: lower_is_better
+    supports: 0.25
+    breaks: 0.40
+    source: "10-K/10-Q cash flow statement; LTM 33.9% (facts.yaml)"
+    note: "Thesis wrong if FY capex exceeds 40% of revenue with no sign of normalisation"
+    test: {period: fy, rule: level_by_date, due: "2028-02-28", strict: true}
+    last: 0.339
+    last_period: LTM Q3-2026
+  - name: "Consolidated operating margin"
+    metric: "Income from operations / revenues, LTM"
+    direction: higher_is_better
+    supports: 0.30
+    breaks: 0.25
+    source: "10-Q income statement; LTM 33.3% (facts.yaml)"
+    note: "Thesis wrong if LTM operating margin falls below 25% (depreciation wave or search price pressure)"
+    test: {period: ltm, rule: single, due: "2027-10-31", strict: true}
+    last: 0.333
+    last_period: LTM Q3-2026

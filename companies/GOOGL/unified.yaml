@@ -1,0 +1,75 @@
+# DEMO — illustrative inputs built from public filings for teaching. Not the author's model, not a recommendation.
+# Unified DCF inputs (frameworks/dcf.md §0). No user tab: main = standard structure filled from standard_expanse.yaml.
+# Only facts, the roll-forward base and explicit overrides live here. contrast = reported, not applied.
+ticker: GOOGL
+as_of: '2026-12-10'
+main: standard
+main_source: expanse
+# Not a serial acquirer (acquisitions are not part of the growth algorithm; facts.yaml) -> no serial cross-check.
+cross_check: null
+currency:
+  reporting: USD
+  price: USD
+  fx_drift_vs_eur: 0.0
+facts:
+  price:
+    value: 273.98
+    source: expanse price GOOGL (sources/price_2026-12-10.json)
+    date: 2026-12-10
+    type: reported
+  shares:
+    value: 12368
+    source: 10-Q Q3-26 Note 12 diluted weighted shares (sec_10-Q_2026-10-29.txt:593)
+    date: 2026-09-30
+    type: reported
+  debt:
+    value: 126118.0
+    source: "10-Q 2026-09-30: long-term debt 125,102 + current portion of notes 1,016 (L47, L360); leases excluded (cost in EBIT). C$6bn notes of 2026-11-24 (8-K) treated as cash-neutral"
+    date: 2026-09-30
+    type: reported
+  cash:
+    value: 265098.0
+    source: "10-Q 2026-09-30: cash 56,334 + marketable securities 208,764 (L46); non-marketable securities 135,230 excluded"
+    date: 2026-09-30
+    type: reported
+  other_claims:
+    value: 25900
+    source: NCI 6.9bn at book (10-Q L384) + 6.25% mandatory convertible preferred 19.0bn liquidation preference (10-Q L48)
+    date: 2026-09-30
+    type: calc
+  reporting_to_price:
+    value: 1.0
+    source: 1 / fx_trading_to_reporting (USD price, USD reporting)
+    date: 2026-12-10
+    type: calc
+roll_forward:
+  base_year: 2026
+  base_revenue:
+    value: 496140
+    source: "9M26 reported 357,269 (10-Q L52) + Q4E 138,871 = Q4-25 113,829 (FY25 402,836 - 9M25 289,007) x 1.22 (Q3-26 YoY +25%, assumed slight moderation)"
+    date: 2026-12-10
+    type: calc
+    replace_by: 2027-02-15
+overrides: []
+contrast:
+  - name: lower_terminal_margin
+    user: "year-30 margins 22/26/29/31/32%"
+    expanse: "-3pt on every case (Base 26%)"
+    evidence: "AI search competition and regulation (10-K Item 1A) may push margins toward the 10y average ~27% (expanse fundamentals) rather than the FY24 peak"
+    proposed: true
+    apply:
+      - {key: shift.margin, value: -0.03}
+  - name: slower_cloud_growth
+    user: "Base growth 13.0% (2027-31), 8.5% (2032-36)"
+    expanse: "-2pt in 2027-31, -1pt in 2032-36"
+    evidence: "Q3-26 Cloud +103% includes one-off TPU system sales (10-Q L707); backlog conversion may be slower than bookings"
+    proposed: true
+    apply:
+      - {key: shift.growth, value: [-0.02, -0.01, 0.0, 0.0, 0.0, 0.0]}
+  - name: higher_capex
+    user: "capex 30% of revenue in 2027 fading to ~12% by 2036"
+    expanse: "capex path x1.15 (AI capex intensity stays higher for longer)"
+    evidence: "9M26 capex 132.0bn vs 63.6bn (10-Q L782); 2026 funding via debt, ATM equity and convertible preferred (10-Q L73) signals continued intensity"
+    proposed: true
+    apply:
+      - {key: scale.capex_pct, value: 1.15}

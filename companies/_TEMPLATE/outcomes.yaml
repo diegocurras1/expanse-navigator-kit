@@ -1,0 +1,46 @@
+# Optionality outcome tree (decision model for the optionality sleeve; src/expanse/outcomes.py).
+# Four 10-year outcomes. Every number carries source/date/type or sits in the outcome's evidence list.
+# equity_y10 = revenue_y10 x margin_y10 (owner earnings: FCF or net income, SBC as a cost) x exit_multiple + net_cash_y10
+# Run: uv run expanse outcomes TICKER
+ticker: TICKER
+as_of: 'YYYY-MM-DD'
+price_currency: USD
+fx_drift_vs_eur: 0.0            # same convention as unified.yaml currency.fx_drift_vs_eur
+dilution_pa: 0.02               # default net share-count growth per year (override per outcome)
+evidence_score: 3               # 1-5: how much of the breakout path is already visible in reported numbers
+thesis_health: intact           # intact | watch | strained | broken (from monitors.yaml)
+breakout_probability_justification: null   # required if breakout P > 30%
+start:
+  price:   {value: null, source: "expanse price", date: null, type: reported}
+  shares:  {value: null, source: "", date: null, type: reported}     # millions, diluted
+  revenue: {value: null, source: "LTM or base-year revenue, reporting ccy, millions", date: null, type: reported}
+  net_cash: {value: 0, source: "", date: null, type: reported}       # millions; negative = net debt
+  reporting_to_price: {value: 1.0, source: "", date: null, type: calc}
+outcomes:
+  breakout:
+    probability: 0.15
+    description: "What the world looks like in year 10"
+    revenue_cagr: null            # or revenue_y10
+    margin_y10: null
+    exit_multiple: null           # on year-10 owner earnings; a mature multiple
+    dilution_pa: null
+    net_cash_y10: null            # default = start net cash
+    evidence: ["what has to be true", "what we have already seen (source)"]
+  success:
+    probability: 0.30
+    revenue_cagr: null
+    margin_y10: null
+    exit_multiple: null
+    evidence: []
+  muddle:
+    probability: 0.35
+    revenue_cagr: null
+    margin_y10: null
+    exit_multiple: null
+    evidence: []
+  failure:
+    probability: 0.20
+    equity_value_y10: null        # or revenue/margin/multiple; floor = liquidation / net cash
+    evidence: []
+signposts:                        # what moves probability between branches (feeds monitors.yaml)
+  - {signal: "", moves: "breakout +", by: "YYYY-MM-DD"}

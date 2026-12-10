@@ -1,0 +1,12 @@
+# Your personal settings (keep this file private if you add personal paths).
+display_name: You                     # how the dashboard refers to you ("Your model")
+sec_user_agent: "Your Name your.email@example.com"   # REQUIRED by the SEC for filings downloads: put your own contact
+local_notes_dir: null                 # e.g. "../My Notes": folders named after tickers are read by `expanse sources`
+local_scan_parent: false
+local_scan_exclude: []
+github_repo: null
+serial_main: []                       # tickers whose main model is the 40-year serial-acquirer structure
+optionality: []                       # optionality-sleeve tickers (also read from holdings.yaml sleeves)
+aliases: {}                          # ticker -> other names, e.g. {GOOGL: [GOOG, Alphabet]}
+news_aliases: {}
+examples: {ticker: GOOGL, ticker2: GOOGL, yahoo_non_us: "ACME.TO", trade: "trimmed GOOGL after Q3", paste_line: "GOOGL 6.0%", paste_line2: "Acme Corp 4,5"}

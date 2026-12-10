@@ -1,0 +1,40 @@
+# Expanse-built serial-acquirer inputs (your 40-year structure: NOPAT_t = NOPAT_{t-1}(1 + RR_t x ROIC_t),
+# FCFF = NOPAT(1 - RR), WACC flat 5 yrs then x0.995/yr, Gordon TV). Used where the user has no serial tab.
+# Marked source: expanse until the user reviews. Check with: uv run expanse serial-check <T>
+# Build rules: .opencode/skills/serial-acquirer/SKILL.md ("Building serial inputs for names without a tab").
+ticker: TICKER
+status: expanse-built, awaiting your review
+as_of: YYYY-MM-DD
+layout: serial
+horizon: 40
+currency_label: "Millions (in XXX)"
+base:
+  year: 2025                       # base year of the paths (year 1 = base year + 1); unified roll-forward uses roll_forward.base_ebit
+  ebit: 0.0                        # FY EBITA = operating income + acquired-intangible amortisation
+  tax: 0.21
+  source: ""
+history:                            # evidence for the case tables (5-year)
+  roic_by_year: {}                 # NOPAT / invested capital (PP&E + intangibles + goodwill + accumulated amortisation + NWC)
+  rr_by_year: {}                   # (capex + cash acquisitions + ΔNWC) / NOPAT, as in your tabs
+  roic_avg: null
+  rr_avg: null
+  source: ""
+rr_cases:                          # reinvestment rate by 5-year period, 5 cases spaced like your (about +/-5pt per step)
+  periods: [[1, 5], [6, 10], [11, 15], [16, 20], [21, 25], [26, 30], [31, 35], [36, 40]]
+  Highly Conservative: []
+  Conservative: []
+  Base: []
+  Optimistic: []
+  Highly Optimistic: []
+roic_cases:                        # ROIC on new capital by period (about +/-0.5-1pt per step), fading over 40 years
+  periods: [[1, 5], [6, 10], [11, 15], [16, 20], [21, 25], [26, 30], [31, 35], [36, 40]]
+  Highly Conservative: []
+  Conservative: []
+  Base: []
+  Optimistic: []
+  Highly Optimistic: []
+terminal_growth: 0.025
+wacc: {value: 0.09, decay: 0.995, rf: 0.04, beta: 1.0, market_return: 0.10, cost_of_debt: 0.04, tax: 0.21}
+balance: {debt: 0.0, cash: 0.0, shares: 0.0, price: 0.0, price_multiplier: 1.0}
+rationale: >
+  Why each case table looks the way it does (evidence, cohort maths), max 150 words.
