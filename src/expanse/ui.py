@@ -342,7 +342,7 @@ function dcfRender(){if(!window.DCF)return;const V=DCF.views;if(!DV)DV=Object.ke
    ' with return on new capital '+fmtP(c.terminal&&c.terminal.ronic)+', discounted at '+fmtP(v.wacc)+'. The engine 5y/10y returns use an exit that blends this DCF with the company historical multiple.'+
    (c.probability!=null?' Scenario weight '+fmtP(c.probability)+'.':'')+'</p>'+rowsTable(c.rows);el.innerHTML=h;return}
  v.models.forEach((m,mi)=>{const c=m.cases[DC];const base=DV==='cio'?(V.user.models[mi]||{}).cases?.[DC]?.rows:null;
-  if(v.models.length>1)h+='<h3>'+(mi===0?'Main model':'Cross-check')+' — '+c.layout+' structure ('+(c.source==='user'?'your sheet':c.source==='broker'?'Expanse-built broker model: accounts, balances × rate spread, commissions, costs, required capital':'Expanse-built')+'), weight '+fmtP(m.weight)+'</h3>';
+  if(v.models.length>1)h+='<h3>'+(mi===0?'Main model':'Cross-check')+' — '+c.layout+' structure ('+(c.source==='user'?'your sheet':c.source==='broker'?'Expanse-built broker model: accounts, balances × rate spread, commissions, costs, required capital':c.source==='bank'?'Expanse-built digital-bank model: customers, credit book, deposits, rate, cost of risk, cost to serve, required equity':c.source==='holdco'?'Expanse-built holding-company model: look-through earnings by segment, reinvestment, central costs':'Expanse-built')+'), weight '+fmtP(m.weight)+'</h3>';
   if(DV==='cio'&&mi===0)h+='<p class="help">Proposals applied: '+(v.items||[]).join('; ')+'. Highlighted cells differ from your model (hover to see yours).</p>';
   h+=rowsTable(c.rows,base);
   const t=c.terminal,b=c.bridge,w=c.wacc;
@@ -2195,8 +2195,9 @@ def company_page(r: dict, out: Path) -> str:
         cio5 = v["cio5"] if v.get("has_cio") else None
         cards = []
         ms_ = (load_yaml(cd / "unified.yaml") or {}).get("main_source") if u else None
-        src = "engine" if not u else (ms_ if ms_ in ("expanse", "broker") else "user")
-        mlabel = {"user": "your model", "expanse": "Expanse-built model", "broker": "broker model", "engine": "Expanse engine"}[src]
+        src = "engine" if not u else (ms_ if ms_ in ("expanse", "broker", "bank", "holdco") else "user")
+        mlabel = {"user": "your model", "expanse": "Expanse-built model", "broker": "broker model", "bank": "digital-bank model",
+                  "holdco": "holding-company model", "engine": "Expanse engine"}[src]
         if opt and OT:
             ie = OT["implied_multibagger_p_for_breakeven"]
             z = OT.get("lens") or {}
@@ -2231,6 +2232,8 @@ def company_page(r: dict, out: Path) -> str:
             O.append(help_text({"user": "Your model = your Google-sheet DCF updated to today's facts (price, shares, debt, cash, actual 2026 base); your judgement inputs are kept. The ranking uses this number.",
                                 "expanse": "You have no sheet tab for this name, so Expanse built the model in your structure (30-year growth × margin or serial). The ranking uses this number.",
                                 "broker": "A broker is not valued like an industrial company: revenue comes from client balances × the interest spread (which moves with rates), commissions per account and fees; costs grow with the franchise; growth in required regulatory capital is retained, not paid out. Expanse built this broker model (broker.yaml) and shows it in your 30-year structure. The ranking uses this number.",
+                                "bank": "A digital bank is not valued like an industrial company: revenue comes from customers × credit book and deposits per customer, the credit yield and the float on deposits (both move with the policy rate) and fees; funding cost, credit losses (cost of risk) and cost to serve are the costs; the equity required to grow the credit book is retained, not paid out. Expanse built this bank model (bank.yaml) and shows it in your 30-year structure. The ranking uses this number.",
+                                "holdco": "A holding company is valued on the look-through owner earnings of what it owns, segment by segment (listed stakes, unlisted subsidiaries, an insurer's spread on its assets, realised carried interest), less central costs; growth in each segment needs reinvestment at that segment's return (and the insurer needs capital), which is retained. Debt and preferreds stay in the equity bridge. Expanse built this holding-company model (holdco.yaml) in your 30-year structure; the market-NAV engine is the cross-check. The ranking uses this number.",
                                 "engine": "Valued with the Expanse engine only (e.g. a holding company valued on net asset value); there is no unified DCF."}[src]
                                + " <a href='../guide.html#glossary'>What these numbers mean</a>."))
     else:

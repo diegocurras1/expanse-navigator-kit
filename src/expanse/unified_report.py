@@ -16,7 +16,9 @@ def render_unified(t: str, R: dict, res: dict) -> str:
         x, wx = R["models"][1]
         cross = f" + cross-check **{x.layout}** ({'the user' if x.source == 'user' else 'Expanse-built'}) at {wx:.0%}"
     ms = R["sheet"].get("main_source", "user")
-    who = "your" if ms == "user" else ("**Expanse-built broker model** rendered in your" if ms == "broker" else "**Expanse-built** inputs in your")
+    who = "your" if ms == "user" else ({"broker": "**Expanse-built broker model** rendered in your",
+                                             "bank": "**Expanse-built digital-bank model** rendered in your",
+                                             "holdco": "**Expanse-built holding-company model** rendered in your"}.get(ms, "**Expanse-built** inputs in your"))
     L.append(f"Main model: {who} **{main.layout}** structure ({R['sheet']['tab']}){cross}. Base year {main.base_year}; "
              f"year 1 = {main.base_year + 1}. WACC {pct(m['wacc'], 2)} (your CAPM at today's market value), "
               f"terminal growth {pct(m['terminal_growth'], 2)}. Price {num(m['price'], 2)} {ccy} ({m['price_date']}).")

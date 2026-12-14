@@ -1,6 +1,6 @@
 # Expanse Navigator — Investing Framework
 
-*your investing framework as the system applies it, in one readable reference. Version 2026-12-14 (Optionality sleeve renamed Speculative and breakout renamed Multibagger, 2026-12-14; broker model, returns block, speculative lens).*
+*your investing framework as the system applies it, in one readable reference. Version 2026-12-14 (Optionality sleeve renamed Speculative and breakout renamed Multibagger, 2026-12-14; sector models for broker, digital bank and holding companies; broker model, returns block, speculative lens).*
 
 > **What this document is.** A plain-language summary of every rule, method and threshold the system uses.
 > It does not replace the detailed rule files: each section names its source (e.g. `profile.yaml`,
@@ -132,12 +132,23 @@ Each company is valued three ways and the results are always shown side by side.
   Acme, Acme and Acme use standard as main with serial as the cross-check. A gap above 25% between the two is flagged.
 - **Names without a tab in your sheets** get a model built by Expanse in your structure, using your conventions. It is
   labelled Expanse-built until you add or review a tab.
-- **Brokers (EXMP)** get a dedicated **broker model** (`companies/EXMP/broker.yaml`, since 2026-12-10): revenue = client
-  balances × an interest spread that moves with rates + commissions (accounts × commission per account) + fees; costs =
-  execution (a share of commissions) + operating costs that grow with the franchise; a per-case margin cap (a margin above
-  it is competed away, so the peak is never capitalised); growth in required regulatory capital (4.1% of assets) is
-  retained, not distributable. Each case carries its own rate path. The result is shown in your 30-year structure.
-- **Holding companies** (Acme) are valued only on net asset value.
+- **Sector models (2026-12-14): each financial company gets a model built on its own economics, shown in your 30-year
+  structure** (per-case growth, margin and retained-capital paths), so scenarios, Monte Carlo, the CIO view and the
+  workbook work unchanged. Each one checks that its drivers reproduce the reported base year (calibration flag) and keeps
+  every risk in one channel.
+  - **Broker (`broker.yaml`):** margin loans earn the policy rate plus a spread; client cash is paid the rate minus a
+    spread (a share is unpaid); own capital earns the rate; commissions = accounts × commission per account; costs =
+    execution + operating costs growing with the franchise; a per-case margin cap; required capital = a multiple of the
+    regulatory requirement on margin-loan growth, retained. Rate risk only in the rate path.
+  - **Digital bank (`bank.yaml`):** customers × credit book and deposits per customer; credit yield and float income
+    move with the policy rate; funding cost = deposits × rate × funding ratio; credit losses = book × cost of risk (the
+    single credit channel); cost to serve per customer + fixed costs; a per-case margin cap; the equity needed to grow the
+    book (equity ratio × book growth) is retained.
+  - **Holding companies (`holdco.yaml`):** look-through owner earnings by segment, each with its own
+    economics: stakes and subsidiaries (earnings growth, reinvestment at the segment's return on retained capital),
+    insurers (assets × net spread, capital ratio × asset growth retained), and cash lines (realised carry, fund
+    distributions); less central costs and holdco tax (0 for a Swedish investment company). Corporate debt and preferreds
+    stay in the equity bridge. The market-NAV engine stays as the cross-check.
 - **Value bridge:** every report walks from your sheet's value to today's value one fact at a time (FX, share count,
   debt, cash, claims), then the roll-forward, starting margin, overrides and scenario weighting.
 

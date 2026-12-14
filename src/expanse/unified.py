@@ -151,9 +151,29 @@ def load_broker(t: str, broker_ovs: list | None = None) -> dict:
     return d
 
 
+SECTOR_MODELS = {"broker": "broker", "bank": "bank", "holdco": "holdco"}   # main_source -> module (src/expanse/<module>.py)
+SECTOR_LABEL = {"broker": "broker model", "bank": "digital-bank model", "holdco": "holding-company model"}
+
+
+def load_sector(t: str, source: str, ovs: list | None = None) -> dict:
+    """Sector model (bank / holdco) rendered in the standard structure. WACC, balance and terminal growth come from
+    standard_expanse.yaml (same CAPM and capital basis); the operating forecast comes from <source>.yaml."""
+    import importlib
+    M_ = importlib.import_module(f".{SECTOR_MODELS[source]}", __package__)
+    se = load_standard_expanse(t)
+    b = M_.apply_overrides(M_.load(t), ovs or [])
+    tg = (b.get("params") or {}).get("terminal_growth", se["terminal_growth"])
+    by = int(load_unified(t)["roll_forward"]["base_year"])
+    d = M_.to_standard(t, b, by, se["wacc"], se["balance"], float(tg["value"] if isinstance(tg, dict) else tg))
+    d["base"]["year"] = by
+    return d
+
+
 def load_main_input(t: str, layout: str, source: str, broker_ovs: list | None = None) -> dict:
     if source == "broker":
         return load_broker(t, broker_ovs)
+    if source in ("bank", "holdco"):
+        return load_sector(t, source, broker_ovs)
     if source == "user":
         return load_sheet(t)[layout]
     return load_serial_expanse(t) if layout == "serial" else load_standard_expanse(t)
@@ -757,12 +777,28 @@ def _flags(t, main: Model, models, u, d_sheet, results) -> list[str]:
     for f in d_sheet.get("flags") or []:
         fl.append(f"SHEET {f}")
     m1f = u["roll_forward"].get("margin_y1")
-    if m1f is not None and main.layout == "standard":
+    if m1f is not None and main.layout == "standard" and u.get("main_source") in ("broker", "bank", "holdco"):
+        fl.append(f"INFO roll_forward.margin_y1 ({_v(m1f):.1%}) is not used: the {u['main_source']} model's drivers set the year-1 margin "
+                  f"({d_sheet.get('margin_y1', float('nan')):.1%})")
+    elif m1f is not None and main.layout == "standard":
         fl.append(f"INFO starting margin set to the latest reported {_v(m1f):.1%} on the sheet's definition "
                   f"(sheet {d_sheet.get('margin_y1', float('nan')):.1%}); year-30 targets and case spread kept")
     if u.get("main_source") == "broker":
         fl.append("INFO main model is the EXPANSE-BUILT BROKER MODEL (broker.yaml: accounts, balances x rate spread, commissions, "
                   "costs, required capital); judgement inputs are Expanse's until the user reviews them")
+        cal = (d_sheet.get("calibration") or {})
+        if cal.get("revenue_gap") is not None and abs(cal["revenue_gap"]) > 0.02:
+            fl.append(f"REVIEW broker calibration: drivers give year-0 revenue {cal['revenue_gap']:+.1%} vs the reported base")
+        if cal.get("margin_gap") is not None and abs(cal["margin_gap"]) > 0.01:
+            fl.append(f"REVIEW broker calibration: drivers give a year-0 pretax margin {cal['margin_gap']:+.1%} pts vs the reported margin")
+    elif u.get("main_source") in ("bank", "holdco"):
+        fl.append(f"INFO main model is the EXPANSE-BUILT {SECTOR_LABEL[u['main_source']].upper()} ({u['main_source']}.yaml) in your "
+                  "30-year structure; judgement inputs are Expanse's until the user reviews them")
+        cal = (d_sheet.get("calibration") or {})
+        if cal.get("revenue_gap") is not None and abs(cal["revenue_gap"]) > 0.05:
+            fl.append(f"REVIEW {u['main_source']} calibration: drivers give year-0 revenue {cal['revenue_gap']:+.0%} vs the reported base (level anchored; check the drivers)")
+        if cal.get("margin_gap") is not None and abs(cal["margin_gap"]) > 0.02:
+            fl.append(f"REVIEW {u['main_source']} calibration: drivers give a year-0 pretax margin {cal['margin_gap']:+.1%} pts vs the reported margin")
     elif u.get("main_source", "user") != "user":
         fl.append("INFO main model is EXPANSE-BUILT in your structure (no tab in your sheets); judgement inputs are "
                   "Expanse's until the user adds a tab or reviews them")
@@ -781,8 +817,8 @@ def build_models(t: str, u: dict | None = None, extra_overrides: list | None = N
         else:
             tgt[name] = o["value"]
     allov = [o for o in allov if not o["key"].startswith(("fact.", "roll."))]
-    bkov = [o for o in allov if o["key"].startswith("broker.")]
-    allov = [o for o in allov if not o["key"].startswith("broker.")]
+    bkov = [o for o in allov if o["key"].startswith(("broker.", "bank.", "holdco."))]
+    allov = [o for o in allov if not o["key"].startswith(("broker.", "bank.", "holdco."))]
     dd = load_sheet_optional(t)
     main_layout = u["main"]
     main_src = u.get("main_source", "user")
@@ -1119,7 +1155,7 @@ def init_unified(t: str, force: bool = False) -> Path:
     if not books:
         # no tab in your sheets: main model Expanse-built in your structure
         main_source = "expanse"
-        has_serial = (cd / "serial_expanse.yaml").exists()
+        has_serial = (cd / "serial_expanse.yaml").exists() and _serial_filled(cd / "serial_expanse.yaml")
         has_std = (cd / "standard_expanse.yaml").exists()
         if not (has_serial or has_std):
             tpl = root_dir() / "companies" / "_TEMPLATE" / "standard_expanse.yaml"
@@ -1144,7 +1180,7 @@ def init_unified(t: str, force: bool = False) -> Path:
             cross = {"model": "standard" if main == "serial" else "serial", "source": "user", "weight": 0.3}
         elif main == "serial":
             cross = {"model": "standard", "source": "expanse", "weight": 0.3}
-        elif (cd / "serial_expanse.yaml").exists():
+        elif (cd / "serial_expanse.yaml").exists() and _serial_filled(cd / "serial_expanse.yaml"):
             cross = {"model": "serial", "source": "expanse", "weight": 0.3}
     d = dd[main]
     bal = d["balance"]
@@ -1189,6 +1225,15 @@ def init_unified(t: str, force: bool = False) -> Path:
                  "# only facts, the roll-forward base and explicit overrides live here. contrast = reported, not applied.\n"
                  + yaml.safe_dump(doc, sort_keys=False, allow_unicode=True, width=120))
     return p
+
+
+def _serial_filled(p) -> bool:
+    """A serial_expanse.yaml copied from the template (zero placeholders) is not a cross-check model."""
+    try:
+        d = yaml.safe_load(p.read_text()) or {}
+        return bool((d.get("base") or {}).get("ebit") or (d.get("base") or {}).get("nopat") or (d.get("base") or {}).get("revenue"))
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def check_todo(u: dict) -> list[str]:
