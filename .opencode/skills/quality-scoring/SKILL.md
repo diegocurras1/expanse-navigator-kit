@@ -48,3 +48,13 @@ A score far below these ranges must be explained factor by factor in `why_not_hi
   net debt/EBITDA.
 - Speculative names: a low score here is expected. Fill in `speculative.evidence_strength`
   (0 = narrative, 1 = commercially proven) and `thesis_health` (1 = all signals intact).
+- **Financial companies (2026-12-15): read three factors on the business's own measures**, so scores stay comparable
+  with operating companies:
+  - *margins_fcf*: banks / brokers → ROE and its stability through a credit or rate cycle, efficiency ratio, distributable
+    share of net income; holding companies → look-through owner earnings and the share paid out to the holdco
+    (not "FCF margin" on revenue).
+  - *economic_spread*: ROE (or return on required capital) minus the cost of equity, sustained; holdcos → NAV growth per
+    share vs the cost of equity over 10 years, ex re-rating.
+  - *balance_sheet*: banks → CET1 vs target and regulatory minimum, deposit funding, loan-to-deposit; brokers → excess
+    regulatory capital, client-money segregation; holdcos → loan-to-value, corporate debt / look-through earnings, maturity
+    ladder. Never net debt / EBITDA for these businesses.

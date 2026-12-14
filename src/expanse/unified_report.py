@@ -19,23 +19,47 @@ def render_unified(t: str, R: dict, res: dict) -> str:
     who = "your" if ms == "user" else ({"broker": "**Expanse-built broker model** rendered in your",
                                              "bank": "**Expanse-built digital-bank model** rendered in your",
                                              "holdco": "**Expanse-built holding-company model** rendered in your"}.get(ms, "**Expanse-built** inputs in your"))
-    L.append(f"Main model: {who} **{main.layout}** structure ({R['sheet']['tab']}){cross}. Base year {main.base_year}; "
-             f"year 1 = {main.base_year + 1}. WACC {pct(m['wacc'], 2)} (your CAPM at today's market value), "
-              f"terminal growth {pct(m['terminal_growth'], 2)}. Price {num(m['price'], 2)} {ccy} ({m['price_date']}).")
+    EQ = main.layout in ("equity", "nav")
+    if EQ:
+        from .equity_models import METHOD_LABEL
+        L.append(f"Decision model (one model, Expanse-built): **{METHOD_LABEL.get(main.method, main.method)}**. Base year {main.base_year}; "
+                 f"year 1 = {main.base_year + 1}. Cost of equity {pct(m['wacc'], 2)} (CAPM: rf + beta × (market − rf); no WACC: "
+                 f"funding is operating for this business), terminal growth {pct(m['terminal_growth'], 2)}. Price {num(m['price'], 2)} {ccy} ({m['price_date']}).")
+    else:
+        L.append(f"Main model: {who} **{main.layout}** structure ({R['sheet']['tab']}){cross}. Base year {main.base_year}; "
+                 f"year 1 = {main.base_year + 1}. WACC {pct(m['wacc'], 2)} (your CAPM at today's market value), "
+                 f"terminal growth {pct(m['terminal_growth'], 2)}. Price {num(m['price'], 2)} {ccy} ({m['price_date']}).")
     cio = R.get("cio_view") or {}
     e0 = R.get("engine") or {}
-    L += ["", "## Three views (decide on these)",
+    L += ["", "## Views (decide on the first)" if EQ else "## Three views (decide on these)",
           "| View | Value/share | Upside | 5y EUR | Long-run implied (EUR) | Price for 15% 5y |", "|---|---|---|---|---|---|",
-          f"| **your unified** (your inputs + fact fixes + overrides) | **{num(w['value_today'], 2)}** | {pct(w['upside_to_value'])} | "
+          f"| **{'Decision model' if EQ else 'the user' + chr(39) + 's unified'}** ({'formula fitted to the business' if EQ else 'your inputs + fact fixes + overrides'}) | **{num(w['value_today'], 2)}** | {pct(w['upside_to_value'])} | "
           f"**{pct(w['cagr_5y_eur'])}** | **{pct(res['irr_long_run_eur'])}** | {num(res['buyzone'].get('price_for_15pct'))} |"]
-    if cio and "error" not in cio:
+    if EQ:
+        pass
+    elif cio and "error" not in cio:
         L.append(f"| **CIO view** (+ all proposed changes) | **{num(cio['value_today'], 2)}** | {pct(cio['upside'])} | "
                  f"**{pct(cio['cagr_5y_eur'])}** | **{pct(cio['irr_long_run_eur'])}** | {num(cio.get('price_for_15pct'))} |")
     else:
         L.append("| CIO view | = your unified (no proposed changes) | | | | |")
     if e0:
-        L.append(f"| Expanse engine ({e0.get('run')}) | {num(e0.get('value_today'), 2)} | {pct(e0.get('upside'))} | "
+        L.append(f"| Expanse engine ({e0.get('run')}; {e0.get('variant') or 'engine'} — a method difference, not a data disagreement) | {num(e0.get('value_today'), 2)} | {pct(e0.get('upside'))} | "
                  f"{pct(e0.get('central_5y_eur'))} | n/a (exit-multiple model) | — |")
+    X = res.get("equity") or {}
+    if X:
+        L += ["", "## Method cross-checks"]
+        for k, lab in (("pe_year1", "P/E on year-1 net income (owner / distributable earnings before retention)"), ("price_to_book", "Price / book (required equity)"),
+                       ("roe_year1", "ROE year 1"), ("roe_implied_by_price", "Steady-state ROE the price implies (P/B = (ROE − g)/(ke − g))"),
+                       ("residual_income_value", "Residual-income value (must equal the distributable value)"),
+                       ("structural_discount", "Structural (holdco) discount applied"), ("nav_0_ps", "NAV per share today"),
+                       ("current_discount", "Discount to NAV today"), ("value_discount", "Discount assumed in value today"),
+                       ("nav_growth_5y", "NAV per share growth, 5y (Base)"), ("dividend_yield_y1", "Dividend yield year 1 (Base)"),
+                       ("exit_discount_base", "Exit discount (Base)")):
+            if X.get(k) is not None:
+                v = X[k]
+                L.append(f"- {lab}: **{pct(v) if k not in ('pe_year1', 'price_to_book', 'nav_0_ps', 'residual_income_value') else num(v, 2)}**")
+        if X.get("roe_path_base"):
+            L.append("- ROE path, Base (y1 / y5 / y10 / y20 / y30): " + " / ".join(pct(x) for x in X["roe_path_base"]))
     if cio and cio.get("items"):
         L.append("")
         L.append("CIO view applies: " + "; ".join(cio["items"]) + ".")
@@ -82,7 +106,7 @@ def render_unified(t: str, R: dict, res: dict) -> str:
     if e:
         L.append(f"| Expanse engine ({e['run']}) | {num(e['value_today'], 2)} | {num(e['price'], 2)} | {pct(e.get('upside'))} | {pct(e['central_5y_eur'])} | {pct(e.get('wacc'), 2)} |")
     L.append(f"| **Unified** | **{num(w['value_today'], 2)}** | {num(m['price'], 2)} | **{pct(w['upside_to_value'])}** | **{pct(w['cagr_5y_eur'])}** | {pct(m['wacc'], 2)} |")
-    L += ["", "## Bridge: your sheet → unified value (per share)", "| Step | Value/share | vs price |", "|---|---|---|"]
+    L += ["", "## Bridge" + ("" if EQ else ": your sheet → unified value") + " (per share)", "| Step | Value/share | vs price |", "|---|---|---|"]
     for b in res.get("bridge") or []:
         L.append(f"| {b['step']} | {num(b['value_ps'], 2)} | "
                  f"{pct(b['value_ps'] / m['price'] - 1) if b['value_ps'] is not None else '—'} |")

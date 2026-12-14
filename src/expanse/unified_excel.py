@@ -155,13 +155,49 @@ def _dcf_sheet(ws, m, title: str):
     return f"B{r + 4}"
 
 
+def _equity_sheet(ws, m, t: str):
+    """Equity / NAV model, Base case: the projected lines per year with live discounting formulas."""
+    from .equity_models import METHOD_LABEL
+    rows = m.rows(0.0)
+    N = m.N
+    ws["A1"] = f"{t} — {METHOD_LABEL.get(m.method, m.method)}, Base case"
+    ws["A1"].font = BOLD
+    ws["A2"] = "Cost of equity"
+    _inp(ws, 2, 2, m.W1)
+    ws["A3"] = "Terminal growth"
+    _inp(ws, 3, 2, m.tgr)
+    _hdr(ws, 5, 1, "Year")
+    for j in range(N):
+        _hdr(ws, 5, 2 + j, m.base_year + 1 + j)
+    r = 6
+    ref = {}
+    for k, vals in rows.items():
+        ws.cell(r, 1, k)
+        for j, x in enumerate(vals[:N]):
+            ws.cell(r, 2 + j, float(x) if x == x else None)
+        ref[k] = r
+        r += 1
+    flow = "distributable" if "distributable" in ref else ("dividend_ps" if "dividend_ps" in ref else None)
+    if flow:
+        ws.cell(r, 1, "discount factor (live)").font = BOLD
+        for j in range(N):
+            ws.cell(r, 2 + j, f"=1/(1+$B$2)^{j + 1}")
+        ws.cell(r + 1, 1, "PV of the flow (live)").font = BOLD
+        for j in range(N):
+            c = L(2 + j)
+            ws.cell(r + 1, 2 + j, f"={c}{ref[flow]}*{c}{r}")
+        ws.cell(r + 2, 1, "sum of PV, years 1-30 (live)").font = BOLD
+        ws.cell(r + 2, 2, f"=SUM(B{r + 1}:{L(1 + N)}{r + 1})")
+    ws.column_dimensions["A"].width = 36
+
+
 def write_unified_workbook(path: Path, t: str, R: dict, res: dict) -> Path:
     wb = Workbook()
     ws = wb.active
     ws.title = "Summary"
     w = res["weighted"]["central"]
     m = res["market"]
-    rows = [("Ticker", t), ("Model", f"unified · main {R['main'].layout} (the user)"
+    rows = [("Ticker", t), ("Model", (f"decision model · {R['main'].method}" if R["main"].layout in ("equity", "nav") else f"unified · main {R['main'].layout} (the user)")
                             + (f" · cross-check {R['models'][1][0].layout} ({R['models'][1][0].source}) "
                                f"{R['models'][1][1]:.0%}" if len(R["models"]) > 1 else "")),
             ("Price", f"{m['price']:,.2f} {m['currency']} ({m['price_date']})"),
@@ -180,6 +216,10 @@ def write_unified_workbook(path: Path, t: str, R: dict, res: dict) -> Path:
         ws.cell(i, 2, v)
     ws.column_dimensions["A"].width = 40
     ws.column_dimensions["B"].width = 60
+    if R["main"].layout in ("equity", "nav"):
+        _equity_sheet(wb.create_sheet("Main model"), R["main"], t)
+        wb.save(path)
+        return path
     _dcf_sheet(wb.create_sheet("Main DCF"), R["main"], f"{t} — main model ({R['main'].layout}), Base case, live formulas")
     if len(R["models"]) > 1:
         x = R["models"][1][0]

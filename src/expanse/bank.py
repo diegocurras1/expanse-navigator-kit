@@ -31,7 +31,7 @@ from __future__ import annotations
 import numpy as np
 
 from .io import company_dir, load_yaml
-from .sector_common import CASES, apply_overrides as _apply, path as _path, v as _v
+from .sector_common import CASES, apply_overrides as _apply, path as _path, shocked as _shocked, v as _v
 
 DRIVERS = ["customer_growth", "book_per_customer_growth", "deposits_per_customer_growth", "rate", "cost_of_risk",
            "fee_per_customer_growth", "cost_to_serve_growth", "margin_cap", "yield_drift", "funding_drift"]
@@ -79,11 +79,11 @@ def calibration(b: dict) -> dict:
 def project(b: dict, case: str, N: int = 30) -> dict:
     P = {k: _v(v) for k, v in b["params"].items()}
     c = b["cases"][case]
-    gcu = _path(c["customer_growth"], N)
+    gcu = _shocked(c, "customer_growth", N)
     gbk = _path(c["book_per_customer_growth"], N)
     gdp = _path(c["deposits_per_customer_growth"], N)
-    rate = _path(c["rate"], N)
-    cor = _path(c["cost_of_risk"], N)
+    rate = _shocked(c, "rate", N)
+    cor = _shocked(c, "cost_of_risk", N)
     gfee = _path(c.get("fee_per_customer_growth") or {1: 0.0}, N)
     gcts = _path(c.get("cost_to_serve_growth") or {1: P.get("cost_to_serve_growth", 0.0)}, N)
     ydr = _path(c.get("yield_drift") or {1: 0.0}, N)
@@ -153,3 +153,59 @@ def to_standard(t: str, b: dict, base_year: int, wacc: dict, balance: dict, tgr:
         "history": b.get("history") or {}, "sector_detail": {c: {k: list(map(float, v)) for k, v in pr[c].items()} for c in CASES},
         "calibration": calibration(b),
     }
+
+
+# ------------------------------------------------------------------ distributable-earnings valuation (2026-12-14, v2)
+# Muse/You note: a bank is valued on equity cash flow, not firm FCF. The projection above stays (customers, book,
+# deposits, rate, yield, float, funding, cost of risk, cost to serve); the valuation layer is:
+#   net income_t      = pretax_t x (1 - tax_t) - SBC_t                      (SBC charged once, here)
+#   required equity_t = CET1 target x RWA_t + management buffer;  RWA_t = rwa_density x book_t (+ op-risk share of revenue)
+#   distributable_t   = net income_t - (required equity_t - required equity_{t-1})
+#   book_t            = book_{t-1} + net income_t - distributable_t            (clean surplus: book = required equity path)
+#   terminal          = book_N x (ROE_T - g) / (ke - g), ROE_T per case (normalised, competition fades ROE)
+# The margin cap is NOT used here: competition enters as a fade of the credit yield / fee per customer (case drivers)
+# and the terminal ROE; credit stress therefore shows in value through cost of risk.
+
+def _equity_case(b: dict, case: str, N: int) -> dict:
+    P = {k: _v(v) for k, v in b["params"].items()}
+    V = b.get("valuation") or {}
+    bb = {**b, "cases": {**b["cases"], case: {k: x for k, x in b["cases"][case].items() if k != "margin_cap"}}}
+    pr = project(bb, case, N)
+    rev = pr["revenue"]
+    k = rev[0] / (pr["interest_income"][0] + pr["float_income"][0] + pr["fees"][0])      # anchor scale (facts level)
+    pretax = pr["pretax"] * k
+    taxp = b["params"].get("tax")
+    tax = _path(taxp, N) if isinstance(taxp, dict) and "value" not in taxp else np.full(N, float(_v(taxp)))
+    sbc = _path(V.get("sbc_pct_revenue", 0.0), N) * rev
+    ni = pretax * (1 - tax) - sbc * (1 - tax)
+    book_gross = pr["book"] * k
+    rwa = _path(V.get("rwa_density", 0.85), N) * book_gross + _path(V.get("op_risk_rwa_pct_revenue", 0.0), N) * rev
+    cet1 = _path((V.get("cet1_target_cases") or {}).get(case, V.get("cet1_target", 0.13)), N)
+    buf = float(_v(V.get("buffer_over_required", 0.0)))
+    req = cet1 * rwa * (1 + buf)
+    eq0 = float(_v(V["equity_0"]))
+    req0 = float(_v(V.get("required_equity_0", eq0)))
+    req_prev = np.concatenate([[req0], req[:-1]])
+    dist = ni - (req - req_prev)
+    book = req
+    roe_t = (V.get("terminal_roe_cases") or {}).get(case, V.get("terminal_roe", 0.2))
+    rows = {"customers": pr["customers"], "credit_book": book_gross, "deposits": pr["deposits"] * k, "policy_rate": pr["rate"],
+            "credit_yield": pr["credit_yield"], "revenue": rev, "funding_cost": pr["funding"] * k, "credit_losses": pr["credit_losses"] * k,
+            "cost_of_risk": pr["cost_of_risk"], "operating_costs": pr["opex"] * k, "pretax": pretax, "tax_rate": tax, "sbc": sbc,
+            "net_income": ni, "rwa": rwa, "cet1_target": cet1, "required_equity": req,
+            "roe": ni / np.where(req_prev > 0, req_prev, np.nan), "efficiency_ratio": (pr["opex"] * k + sbc) / rev}
+    return {"earnings": ni, "retained": req - req_prev, "book": book, "roe_terminal": float(_v(roe_t)), "rows": rows,
+            "excess_equity_0": eq0 - req0}
+
+
+def build_equity(t: str, b: dict, u: dict, se: dict, N: int = 30) -> dict:
+    V = b.get("valuation") or {}
+    cases = {c: _equity_case(b, c, N) for c in CASES}
+    w = {**se["wacc"], **(V.get("cost_of_equity") or {})}
+    return {"method": "bank_distributable", "horizon": N, "base": {"year": int(u["roll_forward"]["base_year"])},
+            "cases": cases, "book_0": float(_v(V.get("required_equity_0", V["equity_0"]))),
+            "cost_of_equity": w, "terminal_growth": float(_v(V.get("terminal_growth", b["params"].get("terminal_growth", 0.025)))),
+            "structural_discount": float(_v(V.get("structural_discount", 0.0))), "sheet": {"value_ps": None}, "flags": [],
+            "calibration": calibration(b), "tab": "digital bank: distributable earnings (net income − CET1 equity for RWA growth) "
+                                                  "at the cost of equity; terminal on normalised ROE; residual-income check",
+            "excess_equity_0": cases["Base"]["excess_equity_0"]}

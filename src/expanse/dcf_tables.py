@@ -24,7 +24,33 @@ def _r(x, k=6):
     return None if not np.isfinite(x) else round(x, k)
 
 
+def _equity_table(m, pos: float) -> dict:
+    z = np.array([pos])
+    r = m.value(z, z)
+    N = m.N
+    rows = {"year": list(range(m.base_year + 1, m.base_year + 1 + N))}
+    rows.update(m.rows(pos))
+    out = {"layout": m.layout, "source": m.source, "method": m.method,
+           "rows": {k: [_r(x, 6) for x in v] if k != "year" else v for k, v in rows.items()}}
+    if m.layout == "equity":
+        out["terminal"] = {"growth": m.tgr, "roe": float(np.atleast_1d(r["roe_terminal"])[0]), "pv_tv": float(r["pv_tv"][0]),
+                           "share_of_ev": float(r["pv_tv"][0] / r["ev"][0]) if r["ev"][0] else None}
+        out["bridge"] = {"sum_pv": float(r["pv"][0].sum()), "pv_tv": float(r["pv_tv"][0]), "ev": float(r["ev"][0]),
+                         "structural_discount": m.sdisc, "debt": m.debt, "cash": m.cash, "other_claims": m.claims,
+                         "equity": float(r["ev"][0] - m.debt + m.cash - m.claims), "shares": m.shares, "to_price_ccy": m.mult,
+                         "value_ps": float(r["value_ps"][0]), "price": m.price}
+        if "residual_income_value" in r:
+            out["bridge"]["residual_income_value"] = float(r["residual_income_value"][0])
+    else:
+        out["terminal"] = {"exit_discount": float(r["exit_discount"][0]), "nav_ps_y30": float(r["nav_ps"][0, -1])}
+        out["bridge"] = {"nav_0_ps": m.nav0, "value_discount": m.vdisc, "value_ps": float(r["value_ps"][0]), "price": m.price}
+    out["wacc"] = {k: _r(v) for k, v in m.wacc_detail.items() if isinstance(v, (int, float))}
+    return out
+
+
 def model_table(m, pos: float) -> dict:
+    if m.layout in ("equity", "nav"):
+        return _equity_table(m, pos)
     z = np.array([pos])
     A, B = m.paths(z, z)
     r = m.value(z, z)
@@ -53,6 +79,8 @@ def model_table(m, pos: float) -> dict:
 def inputs_table(m) -> dict:
     """your five cases as used (after facts, roll-forward and overrides)."""
     d = m.d
+    if m.layout in ("equity", "nav"):
+        return {"layout": m.layout, "method": m.method, "terminal_growth": m.tgr}
     if m.layout == "standard":
         gc = d.get("growth_cases") or {}
         return {"layout": "standard", "growth_periods": gc.get("periods"),
@@ -110,13 +138,16 @@ def unified_tables(t: str, R: dict | None = None) -> dict:
     u = U.load_unified(t)
     _, _, main, models = U.build_models(t, u)
     out = {"ticker": t, "views": {}}
-    view = {"label": "Your model (today's facts)", "models": []}
+    view = {"label": ("Decision model (" + main.method + ")" if main.layout in ("equity", "nav") else "Your model (today's facts)"),
+            "models": [], "method": getattr(main, "method", None)}
     drift = float((u.get("currency") or {}).get("fx_drift_vs_eur", 0.0) or 0.0)
     for m, w in models:
         view["models"].append({"weight": w, "cases": {c: model_table(m, p) for c, p in CASES3.items()}, "inputs": inputs_table(m)})
     view["returns"] = returns_block(models, drift)
     out["views"]["user"] = view
     props = [c for c in (u.get("contrast") or []) if c.get("proposed") and c.get("cio", True)]
+    if main.layout in ("equity", "nav"):
+        props = []                       # one decision model (You 2026-12-14): no CIO view for these
     if props:
         ovs = [o for c in props for o in (c.get("apply") or [])]
         _, _, _, ms = U.build_models(t, u, ovs)
@@ -125,7 +156,7 @@ def unified_tables(t: str, R: dict | None = None) -> dict:
             v2["models"].append({"weight": w, "cases": {c: model_table(m, p) for c, p in CASES3.items()}, "inputs": inputs_table(m)})
         v2["returns"] = returns_block(ms, drift)
         out["views"]["cio"] = v2
-    else:
+    elif main.layout not in ("equity", "nav"):
         out["views"]["user"]["cio_note"] = _cio_note(t, u)
     eng = engine_table(t)
     if eng:

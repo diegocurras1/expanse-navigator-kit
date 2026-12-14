@@ -271,9 +271,41 @@ SCENARIOS = {
     "rates_plus_1": {
         "label": "Rates +1 pt (valuation sensitivity)",
         "note": "All modelled core/satellite names: WACC +1 pt for the whole path. A sensitivity of today's DCF to the "
-                "discount rate, not a forecast; long-duration names move most.",
+                "discount rate, not a forecast; long-duration names move most. Banks and brokers (ACME, EXMP): cost of equity +1 pt "
+                "AND the policy rate +1 pt in their own drivers (credit yield, float income, funding cost, net interest income).",
         "who": lambda r: True, "ov": ["wacc.value=+0.01"]},
 }
+
+
+def _financial_stress(u: dict, main, ovs: list[str]) -> list[dict]:
+    """Map the generic scenario edits to the financial model's drivers:
+    wacc.value=+x  -> cost of equity +x (wacc.value on the equity model)
+    shift.growth=first:-x (recession / LatAm) -> bank: cost of risk +x/2 for 3 years and customer growth -x/2 in year 1;
+                                                  broker: account growth -x in year 1; holdco: Base growth -x in year 1
+    shift.margin=-x -> bank: cost of risk +x; broker: margin cap -x; holdco: none (no margin)."""
+    src = u.get("main_source")
+    out = []
+    for o in ovs:
+        k, v = o.split("=", 1)
+        first = v.startswith("first:")
+        x = float(v.split(":", 1)[1]) if first else (float(v[1:]) if v.startswith("+") else float(v))
+        if k == "wacc.value":
+            out.append({"key": "wacc.value", "value": round(float(main.W1) + x, 5)})
+            # for rate-sensitive financials the same rate move also changes the business: policy rate +x in every year
+            if src in ("bank", "broker"):
+                out.append({"key": f"{src}.cases.all.rate_shock", "value": {"years": 30, "add": x}})
+        elif k == "shift.growth" and src == "bank":
+            out.append({"key": "bank.cases.all.cost_of_risk_shock", "value": {"years": 3, "add": abs(x) / 2}})
+            out.append({"key": "bank.cases.all.customer_growth_shock", "value": {"years": 1, "add": x / 2}})
+        elif k == "shift.growth" and src == "broker":
+            out.append({"key": "broker.cases.all.account_growth_shock", "value": {"years": 1, "add": x}})
+        elif k == "shift.growth" and src == "holdco":
+            out.append({"key": "holdco.growth_shock", "value": {"years": 1, "add": x}})
+        elif k == "shift.margin" and src == "bank":
+            out.append({"key": "bank.cases.all.cost_of_risk_shock", "value": {"years": 30, "add": abs(x)}})
+        elif k == "shift.margin" and src == "broker":
+            out.append({"key": "broker.cases.all.margin_cap_shock", "value": {"years": 30, "add": x}})
+    return out
 
 
 def _stress_one(t: str, ovs: list[str]) -> dict | None:
@@ -287,6 +319,10 @@ def _stress_one(t: str, ovs: list[str]) -> dict | None:
     drift = (u.get("currency") or {}).get("fx_drift_vs_eur", 0.0)
     w0 = U._weighted(models, price, drift)
     extra = []
+    if main.layout in ("equity", "nav"):
+        # financial companies (2026-12-15): each scenario hits the business through its OWN drivers, consistently
+        extra = _financial_stress(u, main, ovs)
+        ovs = []
     for o in ovs:
         k, v = o.split("=", 1)
         if v.startswith("first:"):

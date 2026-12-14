@@ -319,7 +319,15 @@ const LAB={revenue:'Revenue',growth:'Growth',margin:'Operating margin',ebit:'Ope
  reinvestment_rate:'Reinvestment rate',roic:'Return on invested capital',reinvestment:'Reinvestment',wacc_path:'Discount rate (WACC)',
  ebit_margin:'Operating margin',maint_capex:'Maintenance capex',growth_capex:'Growth capex',acquisitions:'Acquisitions',d_nwc:'Change in working capital',
  sbc:'Stock-based comp.',variant_reinvestment:'Credit book / other reinvestment',owner_fcf:'Owner free cash flow',shares:'Diluted shares',fcf_ps:'FCF per share'};
-const PCT=new Set(['growth','margin','tax_rate','reinvestment_rate','roic','wacc_path','ebit_margin']);
+const PCT=new Set(['growth','margin','tax_rate','reinvestment_rate','roic','wacc_path','ebit_margin','policy_rate','credit_yield','cost_of_risk','cet1_target','roe','efficiency_ratio','pretax_margin','accounts_growth','nav_growth']);
+Object.assign(LAB,{customers:'Customers (m)',credit_book:'Credit book',deposits:'Deposits & funding',policy_rate:'Policy rate',credit_yield:'Credit yield',
+ funding_cost:'Funding cost',credit_losses:'Credit losses',cost_of_risk:'Cost of risk',operating_costs:'Operating costs',pretax:'Pretax profit',sbc:'Stock-based pay',
+ net_income:'Net income',rwa:'Risk-weighted assets',cet1_target:'CET1 target',required_equity:'Required equity',roe:'Return on equity',efficiency_ratio:'Efficiency ratio',
+ distributable:'Distributable to shareholders',accounts_growth:'Account growth',interest_earning_assets:'Interest-earning assets',net_interest_income:'Net interest income',
+ commissions:'Commissions',pretax_margin:'Pretax margin',capital_retained:'Regulatory capital retained',margin_loans:'Margin loans',credits:'Client cash',
+ segment_earnings:'Segment earnings',central_costs:'Central costs',corporate_interest:'Corporate interest',preferred_dividends:'Preferred dividends',
+ distributable_earnings:'Distributable earnings',retained:'Retained for growth',gross_assets:'Gross assets',income_received:'Dividends & cash received',
+ holdco_costs:'Holding costs',tax_leakage:'Tax leakage',dividend_paid:'Dividend paid',nav:'Net asset value',nav_ps:'NAV per share',dividend_ps:'Dividend per share',nav_growth:'NAV growth'});
 function rowsTable(rows,base){const ys=rows.year;const keys=Object.keys(rows).filter(k=>k!=='year');
  let h='<div class="tw"><table class="small dcf"><thead><tr><th>Year</th>'+ys.map(y=>'<th class="n">'+y+'</th>').join('')+'</tr></thead><tbody>';
  keys.forEach(k=>{h+='<tr><td><b>'+(LAB[k]||k)+'</b></td>'+rows[k].map((x,i)=>{const b=base&&base[k]?base[k][i]:null;const ch=b!=null&&x!=null&&Math.abs(x-b)>Math.max(1e-6,Math.abs(b)*1e-4);
@@ -345,6 +353,16 @@ function dcfRender(){if(!window.DCF)return;const V=DCF.views;if(!DV)DV=Object.ke
   if(v.models.length>1)h+='<h3>'+(mi===0?'Main model':'Cross-check')+' — '+c.layout+' structure ('+(c.source==='user'?'your sheet':c.source==='broker'?'Expanse-built broker model: accounts, balances × rate spread, commissions, costs, required capital':c.source==='bank'?'Expanse-built digital-bank model: customers, credit book, deposits, rate, cost of risk, cost to serve, required equity':c.source==='holdco'?'Expanse-built holding-company model: look-through earnings by segment, reinvestment, central costs':'Expanse-built')+'), weight '+fmtP(m.weight)+'</h3>';
   if(DV==='cio'&&mi===0)h+='<p class="help">Proposals applied: '+(v.items||[]).join('; ')+'. Highlighted cells differ from your model (hover to see yours).</p>';
   h+=rowsTable(c.rows,base);
+  if(c.layout==='equity'||c.layout==='nav'){const t=c.terminal||{},b=c.bridge||{},w=c.wacc||{};
+   h+='<div class="grid g3" style="margin-top:10px">';
+   if(c.layout==='equity'){h+='<div class="card small"><b>Terminal value</b><br>'+(t.roe!=null?'Normalised ROE '+fmtP(t.roe)+', growth '+fmtP(t.growth)+' (Gordon on equity)':'')+
+     '<br>Present value '+fmtN(t.pv_tv)+' = <b>'+fmtP(t.share_of_ev)+'</b> of the value</div>'+
+     '<div class="card small"><b>From distributable flows to value per share</b><table class="small">'+
+     [['PV of distributable flows',b.sum_pv],['+ PV of terminal value',b.pv_tv],['Structural discount (applied)',b.structural_discount],['= Value of the flows',b.ev],['+ Excess capital / cash',b.cash],['− Other claims',b.other_claims],['= Equity value',b.equity],['÷ Shares (m)',b.shares]].filter(r=>r[1]!=null).map(r=>'<tr><td>'+r[0]+'</td><td class="n">'+(r[0].startsWith('Structural')?fmtP(r[1]):fmtN(r[1]))+'</td></tr>').join('')+
+     '<tr><td><b>= Value per share</b></td><td class="n"><b>'+fmtN(b.value_ps,2)+' '+DCF_CCY+'</b></td></tr>'+(b.residual_income_value!=null?'<tr><td class="mut">Residual-income check</td><td class="n mut">'+fmtN(b.residual_income_value)+'</td></tr>':'')+'</table></div>'}
+   else{h+='<div class="card small"><b>NAV method</b><br>Value today = NAV per share '+fmtN(b.nav_0_ps,2)+' × (1 − '+fmtP(b.value_discount)+') = <b>'+fmtN(b.value_ps,2)+' '+DCF_CCY+'</b><br>Exit at NAV × (1 − '+fmtP(t.exit_discount)+')</div>'}
+   h+='<div class="card small"><b>Discount rate: cost of equity</b><table class="small">'+[['Risk-free rate',w.rf,1],['Beta',w.beta,0],['Market return',w.market_return,1],['Cost of equity',w.cost_of_equity,1]].filter(r=>r[1]!=null).map(r=>'<tr><td>'+r[0]+'</td><td class="n">'+(r[2]?fmtP(r[1]):fmtN(r[1],2))+'</td></tr>').join('')+
+    '</table><div class="mut">No WACC: deposits, client balances and holdings are raw material for this business, not financing.</div></div></div>';return}
   const t=c.terminal,b=c.bridge,w=c.wacc;
   h+='<div class="grid g3" style="margin-top:10px"><div class="card small"><b>Terminal value</b><br>Final-year FCF × (1 + '+fmtP(t.growth)+') ÷ (WACC − growth) = '+fmtN(t.tv)+
    '<br>Present value '+fmtN(t.pv_tv)+' = <b>'+fmtP(t.share_of_ev)+'</b> of enterprise value</div>'+
@@ -2196,8 +2214,12 @@ def company_page(r: dict, out: Path) -> str:
         cards = []
         ms_ = (load_yaml(cd / "unified.yaml") or {}).get("main_source") if u else None
         src = "engine" if not u else (ms_ if ms_ in ("expanse", "broker", "bank", "holdco") else "user")
+        if u and str(u.get("variant", "")) in ("bank_distributable", "broker_owner_earnings", "holdco_de", "holdco_nav_compounding"):
+            src = u["variant"]
         mlabel = {"user": "your model", "expanse": "Expanse-built model", "broker": "broker model", "bank": "digital-bank model",
-                  "holdco": "holding-company model", "engine": "Expanse engine"}[src]
+                  "holdco": "holding-company model", "engine": "Expanse engine", "bank_distributable": "bank model (distributable earnings)",
+                  "broker_owner_earnings": "broker model (owner earnings)", "holdco_de": "holding company (distributable earnings)",
+                  "holdco_nav_compounding": "holding company (NAV compounding)"}[src]
         if opt and OT:
             ie = OT["implied_multibagger_p_for_breakeven"]
             z = OT.get("lens") or {}
@@ -2211,7 +2233,10 @@ def company_page(r: dict, out: Path) -> str:
                       _kv("Scenario model, 10y/yr", pc(OT["cagr_10y_eur"]), "probability-weighted, EUR (the basket carries the sleeve)", ret_cls(OT["cagr_10y_eur"]))]
         else:
             cards += [_kv(f"Expected return · {mlabel}", pc(v.get("user5") if v.get("user5") is not None else v.get("eng5")), f"per year over 5 years, EUR · {hurdle_note}", ret_cls(v.get("user5"))),
-                      _kv("With CIO proposals", pc(cio5) if cio5 is not None else "= yours", "if you accept all proposed changes" if cio5 is not None else "no changes proposed", ret_cls(cio5) if cio5 is not None else ""),
+                      (_kv("Method", {"bank_distributable": "bank", "broker_owner_earnings": "broker", "holdco_de": "holdco DE",
+                                       "holdco_nav_compounding": "NAV"}[src], "one decision model fitted to the business; alternatives in the contrast table")
+                       if src in ("bank_distributable", "broker_owner_earnings", "holdco_de", "holdco_nav_compounding") else
+                       _kv("With CIO proposals", pc(cio5) if cio5 is not None else "= yours", "if you accept all proposed changes" if cio5 is not None else "no changes proposed", ret_cls(cio5) if cio5 is not None else "")),
                       _kv("Value per share", f"{nm(v.get('value'), 1)}", f"vs price {nm(price, 2)} {esc(ccy)} → {pc(v.get('upside'), 0, True)}"),
                       _kv("Buy below (for 15%)", nm(bz.get("price_for_15pct"), 1), "price where your model returns 15% a year")]
         cards += [_kv("Quality", nm(v.get("q"), 0) + "<span class='small mut'>/100</span>", (esc(q.get("moat_trend")) + " moat") if q else "", ""),
@@ -2234,6 +2259,10 @@ def company_page(r: dict, out: Path) -> str:
                                 "broker": "A broker is not valued like an industrial company: revenue comes from client balances × the interest spread (which moves with rates), commissions per account and fees; costs grow with the franchise; growth in required regulatory capital is retained, not paid out. Expanse built this broker model (broker.yaml) and shows it in your 30-year structure. The ranking uses this number.",
                                 "bank": "A digital bank is not valued like an industrial company: revenue comes from customers × credit book and deposits per customer, the credit yield and the float on deposits (both move with the policy rate) and fees; funding cost, credit losses (cost of risk) and cost to serve are the costs; the equity required to grow the credit book is retained, not paid out. Expanse built this bank model (bank.yaml) and shows it in your 30-year structure. The ranking uses this number.",
                                 "holdco": "A holding company is valued on the look-through owner earnings of what it owns, segment by segment (listed stakes, unlisted subsidiaries, an insurer's spread on its assets, realised carried interest), less central costs; growth in each segment needs reinvestment at that segment's return (and the insurer needs capital), which is retained. Debt and preferreds stay in the equity bridge. Expanse built this holding-company model (holdco.yaml) in your 30-year structure; the market-NAV engine is the cross-check. The ranking uses this number.",
+                                "bank_distributable": "One decision model fitted to a bank: net income less the equity the bank must hold as its risk-weighted assets grow (CET1 target), discounted at the cost of equity, with the terminal value on a normalised return on equity. Deposits are funding and the loan book is the product, so there is no working capital and no WACC. A residual-income version must give the same value. The ranking uses this number.",
+                                "broker_owner_earnings": "One decision model fitted to a broker: fully taxed net income less the regulatory capital consumed by balance growth, discounted at the cost of equity; all excess capital above the buffer counts as value today. Client cash and margin balances are not working capital. The ranking uses this number.",
+                                "holdco_de": "One decision model fitted to this holding company: distributable earnings by segment (fees, insurance spread, partnership distributions, carry over a cycle) after central costs, corporate interest, preferred dividends and tax, discounted at the cost of equity, with the structural discount as its own line. The net-asset-value engine is the cross-check. The ranking uses this number.",
+                                "holdco_nav_compounding": "One decision model fitted to an investment company: the return is NAV-per-share growth (look-through earnings growth at a constant multiple, dividends received, less costs, interest and the dividend paid) plus dividends plus the change in the discount; value today = NAV × (1 − assumed discount). The ranking uses this number.",
                                 "engine": "Valued with the Expanse engine only (e.g. a holding company valued on net asset value); there is no unified DCF."}[src]
                                + " <a href='../guide.html#glossary'>What these numbers mean</a>."))
     else:

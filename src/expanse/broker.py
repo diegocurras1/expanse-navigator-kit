@@ -71,6 +71,11 @@ def apply_broker_overrides(b: dict, ovs: list[dict]) -> dict:
                     b["cases"][c][drv] = o["value"]
             else:
                 b["cases"][case][drv] = o["value"]
+        elif parts[0] == "valuation":      # broker.valuation.<key>[.<sub>] (equity model: terminal ROE, growth, SBC)
+            tgt = b.setdefault("valuation", {})
+            for p in parts[1:-1]:
+                tgt = tgt.setdefault(p, {})
+            tgt[parts[-1]] = {**tgt[parts[-1]], "value": o["value"]} if isinstance(tgt.get(parts[-1]), dict) else o["value"]
         else:
             tgt = b["params"]
             tgt[parts[0]] = {**tgt[parts[0]], "value": o["value"]} if isinstance(tgt.get(parts[0]), dict) else o["value"]
@@ -127,7 +132,13 @@ def project(b: dict, case: str, N: int = 30) -> dict:
     P = {k: _v(v) for k, v in b["params"].items()}
     c = b["cases"][case]
     r = _path(c["rate"], N)
+    if c.get("rate_shock"):
+        from .sector_common import shocked as _sh
+        r = _sh(c, "rate", N)
     ga = _path(c["account_growth"], N)
+    if c.get("account_growth_shock"):
+        from .sector_common import shocked as _sh
+        ga = _sh(c, "account_growth", N)
     ge = _path(c["equity_per_account_growth"], N)
     gc = _path(c["commission_per_account_growth"], N)
     drift = _path(c.get("spread_drift") or {1: 0.0}, N)
@@ -172,6 +183,9 @@ def project(b: dict, case: str, N: int = 30) -> dict:
     # extra cost so revenue keeps following the drivers and pretax = cap x revenue. Keeps the framework rule: the peak
     # margin is not capitalised. (Cutting revenue instead would tie profit growth to cost growth: a double penalty.)
     cap = _path(c["margin_cap"], N) if c.get("margin_cap") else None
+    if cap is not None and c.get("margin_cap_shock"):
+        from .sector_common import shocked as _sh
+        cap = _sh(c, "margin_cap", N)
     given = np.zeros(N)
     if cap is not None:
         given = np.maximum(pretax - cap * rev, 0.0)
@@ -214,3 +228,37 @@ def to_standard(t: str, b: dict, base_year: int, wacc: dict, balance: dict, tgr:
         "calibration": calibration(b),
     }
     return d
+
+
+# ------------------------------------------------------------------ owner-earnings valuation (2026-12-14, v2)
+# Muse/You note: a broker is valued on owner earnings at the cost of equity:
+#   net income_t   = pretax_t x (1 - tax) - SBC_t x (1 - tax)    (SBC charged once here; set sbc_in_opex: true if opex has it)
+#   owner_t        = net income_t - regulatory capital consumed by balance growth_t (required_capital_increase)
+#   value          = sum owner_t / (1+ke)^t + terminal + ALL excess capital above the target buffer today (cash fact)
+#   terminal       = E_N x (1+g) x (1 - g / ROE_T) / (ke - g): growth beyond N needs retained capital at the incremental ROE
+# The margin cap stays per case (competition on client pricing, the broker's real constraint); rate risk only in the rate path.
+
+def build_equity(t: str, b: dict, u: dict, se: dict, N: int = 30) -> dict:
+    V = b.get("valuation") or {}
+    P = {k: _v(v) for k, v in b["params"].items()}
+    cases = {}
+    for c in CASES:
+        pr = project(b, c, N)
+        rev = pr["revenue"]
+        sbc = 0.0 if V.get("sbc_in_opex", True) else _path(V.get("sbc_pct_revenue", 0.0), N) * rev
+        tax = float(P["tax"])
+        ni = pr["pretax"] * (1 - tax) - sbc * (1 - tax)
+        rows = {"policy_rate": pr["rate"], "accounts_growth": pr["account_growth"], "interest_earning_assets": pr["iea"],
+                "net_interest_income": pr["nii"], "commissions": pr["commissions"], "revenue": rev, "pretax": pr["pretax"],
+                "pretax_margin": pr["margin"], "net_income": ni, "capital_retained": pr["required_capital_increase"]}
+        for k in ("margin_loans", "credits"):
+            if k in pr:
+                rows[k] = pr[k]
+        cases[c] = {"earnings": ni, "retained": pr["required_capital_increase"], "book": None,
+                    "roe_terminal": float(_v((V.get("terminal_roe_cases") or {}).get(c, V.get("terminal_roe", 0.4)))), "rows": rows}
+    w = {**se["wacc"], **(V.get("cost_of_equity") or {})}
+    return {"method": "broker_owner_earnings", "horizon": N, "base": {"year": int(u["roll_forward"]["base_year"])},
+            "cases": cases, "cost_of_equity": w,
+            "terminal_growth": float(_v(V.get("terminal_growth", b["params"].get("terminal_growth", 0.025)))),
+            "sheet": {"value_ps": None}, "flags": [], "calibration": calibration(b),
+            "tab": "broker: owner earnings (net income − regulatory capital for balance growth) at the cost of equity; excess capital as value"}

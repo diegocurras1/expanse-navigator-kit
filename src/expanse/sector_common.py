@@ -33,7 +33,9 @@ def _set(node, parts: list[str], value):
         nxt = item
     else:
         if len(parts) == 1:
-            node[k] = {**node[k], "value": value} if isinstance(node.get(k), dict) and "value" in node[k] else value
+            # a {value, source} input gets its value replaced; a year path ({1: x, 30: y}) or a new path replaces it whole
+            node[k] = ({**node[k], "value": value} if isinstance(node.get(k), dict) and "value" in node[k] and not isinstance(value, dict)
+                       else value)
             return
         nxt = node.setdefault(k, {})
     if len(parts) == 1:
@@ -50,7 +52,8 @@ def apply_overrides(b: dict, ovs: list[dict], prefix: str, cases: list[str]) -> 
         if parts[0] != prefix:
             continue
         parts = parts[1:]
-        if parts[0] == "params" or parts[0] not in ("cases", "segments", "central"):
+        # 'valuation' (equity-model layer, bank.py build_equity) is a top-level block, not a param (2026-12-14, ACME)
+        if parts[0] == "params" or parts[0] not in ("cases", "segments", "central", "valuation"):
             parts = parts if parts[0] == "params" else ["params", *parts]
         if "all" in parts:
             i = parts.index("all")
@@ -59,3 +62,14 @@ def apply_overrides(b: dict, ovs: list[dict], prefix: str, cases: list[str]) -> 
         else:
             _set(b, parts, o["value"])
     return b
+
+
+def shocked(c: dict, driver: str, N: int) -> np.ndarray:
+    """Driver path plus an optional '<driver>_shock' = {years: n, add: x} (stress scenarios: x added in years 1..n)."""
+    base = path(c[driver], N) if driver in c else np.zeros(N)
+    sh = c.get(f"{driver}_shock")
+    if sh:
+        n = int(sh.get("years", 1))
+        base = base.copy()
+        base[:n] += float(sh.get("add", 0.0))
+    return base

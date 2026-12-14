@@ -1,6 +1,6 @@
 # Expanse Navigator — Investing Framework
 
-*your investing framework as the system applies it, in one readable reference. Version 2026-12-14 (Optionality sleeve renamed Speculative and breakout renamed Multibagger, 2026-12-14; sector models for broker, digital bank and holding companies; broker model, returns block, speculative lens).*
+*your investing framework as the system applies it, in one readable reference. Version 2026-12-14 (Optionality sleeve renamed Speculative and breakout renamed Multibagger, 2026-12-14; financial companies valued on equity cash flow with fitted formulas (bank, broker, holdco DE, NAV compounding); broker model, returns block, speculative lens).*
 
 > **What this document is.** A plain-language summary of every rule, method and threshold the system uses.
 > It does not replace the detailed rule files: each section names its source (e.g. `profile.yaml`,
@@ -132,23 +132,27 @@ Each company is valued three ways and the results are always shown side by side.
   Acme, Acme and Acme use standard as main with serial as the cross-check. A gap above 25% between the two is flagged.
 - **Names without a tab in your sheets** get a model built by Expanse in your structure, using your conventions. It is
   labelled Expanse-built until you add or review a tab.
-- **Sector models (2026-12-14): each financial company gets a model built on its own economics, shown in your 30-year
-  structure** (per-case growth, margin and retained-capital paths), so scenarios, Monte Carlo, the CIO view and the
-  workbook work unchanged. Each one checks that its drivers reproduce the reported base year (calibration flag) and keeps
-  every risk in one channel.
-  - **Broker (`broker.yaml`):** margin loans earn the policy rate plus a spread; client cash is paid the rate minus a
-    spread (a share is unpaid); own capital earns the rate; commissions = accounts × commission per account; costs =
-    execution + operating costs growing with the franchise; a per-case margin cap; required capital = a multiple of the
-    regulatory requirement on margin-loan growth, retained. Rate risk only in the rate path.
-  - **Digital bank (`bank.yaml`):** customers × credit book and deposits per customer; credit yield and float income
-    move with the policy rate; funding cost = deposits × rate × funding ratio; credit losses = book × cost of risk (the
-    single credit channel); cost to serve per customer + fixed costs; a per-case margin cap; the equity needed to grow the
-    book (equity ratio × book growth) is retained.
-  - **Holding companies (`holdco.yaml`):** look-through owner earnings by segment, each with its own
-    economics: stakes and subsidiaries (earnings growth, reinvestment at the segment's return on retained capital),
-    insurers (assets × net spread, capital ratio × asset growth retained), and cash lines (realised carry, fund
-    distributions); less central costs and holdco tax (0 for a Swedish investment company). Corporate debt and preferreds
-    stay in the equity bridge. The market-NAV engine stays as the cross-check.
+- **Financial companies (2026-12-15): one decision model each, with a formula fitted to the business** (no "your model
+  vs CIO view"; alternatives are measured contrast; every model shows its method label). Debt, deposits, client balances
+  and holdings are raw material for these businesses, not financing, so they are valued on **equity cash flow at the cost of
+  equity** (CAPM: rf + beta × (market − rf)), not FCF at a WACC:
+  - **Bank, `bank_distributable`:** net income (after funding cost, credit losses, tax and stock pay) less the equity
+    needed as risk-weighted assets grow at the CET1 target; terminal value on a normalised ROE (Gordon on equity). A
+    residual-income version must give the same value; the report shows P/B against ROE and the ROE the price implies.
+    Competition shows as a fade of the credit yield and fees; credit risk only in cost of risk.
+  - **Broker, `broker_owner_earnings`:** fully taxed net income less the regulatory capital consumed by balance
+    growth (a multiple of the requirement on margin-loan growth, 1% on client cash); all excess capital above the target
+    buffer is value today (counted once: its interest is not also in net interest income).
+  - **Alternatives manager + insurer, `holdco_de`:** distributable earnings by segment (fees, insurance spread less
+    required capital, partnership distributions, carry over a cycle) after central costs and holdco tax, at the cost of
+    equity; corporate debt and preferreds deducted at face in the bridge (their cost is not also in the flows); a
+    structural discount for control, related-party flows and opacity shown as its own line. The NAV engine is the side
+    cross-check, never averaged.
+  - **Investment company, `holdco_nav_compounding`:** return = NAV-per-share growth (each holding's value
+    grows with its earnings at a constant multiple, plus dividends received, less holding costs, interest, tax leakage and
+    the dividend paid) + dividends + the change in the discount; value today = NAV × (1 − assumed discount).
+  - **Cost of equity in other currencies:** local risk-free rate + the same equity risk premium (~6%) as every other name
+    (e.g. SEK: 2.75% + beta × 6%). Your own sheets keep their convention; the currency-consistent rate is shown as contrast.
 - **Value bridge:** every report walks from your sheet's value to today's value one fact at a time (FX, share count,
   debt, cash, claims), then the roll-forward, starting margin, overrides and scenario weighting.
 

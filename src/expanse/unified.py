@@ -169,6 +169,37 @@ def load_sector(t: str, source: str, ovs: list | None = None) -> dict:
     return d
 
 
+def load_equity_input(t: str, source: str, ovs: list | None, u: dict) -> dict:
+    """Equity-valuation inputs (bank / broker / holdco) for the EquityModel / NavModel (src/expanse/equity_models.py).
+    The sector module projects the business; its build_equity() produces the distributable-earnings or NAV paths per case.
+    Cost of equity = CAPM from standard_expanse.yaml (rf, beta, market return) unless <source>.yaml valuation.cost_of_equity
+    overrides it."""
+    import importlib
+    M_ = importlib.import_module(f".{SECTOR_MODELS[source]}", __package__)
+    se = load_standard_expanse(t)
+    b = (M_.apply_broker_overrides if source == "broker" else M_.apply_overrides)(M_.load(t), ovs or [])
+    d = M_.build_equity(t, b, u, se)
+    d.setdefault("tab", source)
+    return d
+
+
+def apply_equity_overrides(d: dict, ovs: list[dict]) -> dict:
+    """wacc.<rf|beta|market_return|value> (cost of equity), terminal_growth, structural_discount, value_discount."""
+    d = copy.deepcopy(d)
+    for o in ovs or []:
+        k, val = o["key"], o.get("value")
+        if k.startswith("wacc."):
+            key = k.split(".", 1)[1]
+            d.setdefault("_wacc_ov", {})[key] = val
+            if key == "value":
+                d["_wacc_ov"]["method"] = "override"
+        elif k in ("terminal_growth", "structural_discount", "value_discount"):
+            d[k] = val
+        else:
+            raise KeyError(f"unknown override key {k} for an equity model (use bank.* / broker.* / holdco.* for drivers)")
+    return d
+
+
 def load_main_input(t: str, layout: str, source: str, broker_ovs: list | None = None) -> dict:
     if source == "broker":
         return load_broker(t, broker_ovs)
@@ -822,6 +853,12 @@ def build_models(t: str, u: dict | None = None, extra_overrides: list | None = N
     dd = load_sheet_optional(t)
     main_layout = u["main"]
     main_src = u.get("main_source", "user")
+    if main_layout in ("equity", "nav"):
+        d_main = load_equity_input(t, main_src, bkov, u)
+        d_main = apply_equity_overrides(d_main, [o for o in allov if o.get("model", main_layout) == main_layout])
+        from .equity_models import EquityModel, NavModel
+        main = (NavModel if main_layout == "nav" else EquityModel)(d_main, u, main_src)
+        return u, dd, main, [(main, 1.0)]
     d_main = load_main_input(t, main_layout, main_src, bkov)
     d_main = apply_overrides(d_main, [o for o in allov if o.get("model", main_layout) == main_layout])
     main = Model(d_main, u, main_src)
@@ -1020,6 +1057,8 @@ def run_unified(t: str, mc: bool = True) -> dict:
     irr_lr = _implied_blend(models, price)
     mcout = _mc(models, price, drift) if mc else {}
     z = np.array([0.0])
+    if main.layout in ("equity", "nav"):
+        return _run_equity(t, u, main, models, scen, weighted, irr_lr, mcout, price, drift)
     # your sheet as built (no updates) for the three-way comparison; None when the main model is Expanse-built
     d_raw = load_main_input(t, u["main"], u.get("main_source", "user"))
     sheet_v = d_raw["sheet"].get("value_ps")
@@ -1080,6 +1119,127 @@ def run_unified(t: str, mc: bool = True) -> dict:
             "engine": eng, "cio_view": cio, "contrast": contrast, "buyzone": bz, "drift": drift}
 
 
+def _engine_cross(t: str) -> dict | None:
+    try:
+        from .portfolio import latest_result
+        er = latest_result(t, prefer_unified=False)
+        if not er:
+            return None
+        mk = er.get("market") or {}
+        conv = (mk.get("price") / mk["price_reporting_ccy"]) if mk.get("price_reporting_ccy") else 1.0
+        v = er["weighted"]["central"]["value_today"] * conv
+        return {"run": er["run"], "central_5y_eur": er["weighted"]["central"]["cagr_5y_eur"],
+                "irr_long_run_eur": mk.get("irr_long_run_eur"), "central_10y_eur": er["weighted"]["central"].get("cagr_10y_eur"),
+                "p_gt_15": (er.get("monte_carlo") or {}).get("p_gt_hurdle_5y"), "value_today": v,
+                "upside": v / mk["price"] - 1 if mk.get("price") else None, "wacc": mk.get("wacc"), "price": mk.get("price"),
+                "variant": er.get("variant")}
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _equity_flags(t: str, main, u: dict) -> list[str]:
+    from .equity_models import METHOD_LABEL
+    fl = [f"INFO valuation method: {METHOD_LABEL.get(main.method, main.method)} (Expanse-built; one decision model, alternatives as contrast)"]
+    z = np.array([0.0])
+    r = main.value(z, z)
+    if main.layout == "equity":
+        share20 = float((r["pv"][0, 20:].sum() + r["pv_tv"][0]) / r["ev"][0]) if r["ev"][0] else 0.0
+        if share20 > 0.5:
+            fl.append(f"REVIEW {share20:.0%} of the value comes after year 20 (flows years 21+ and terminal value)")
+        if "residual_income_value" in r:
+            ri = float(r["residual_income_value"][0])
+            fv = float(r["ev"][0])
+            gap = ri / fv - 1 if fv else 0.0
+            fl.append(("INFO" if abs(gap) < 0.02 else "REVIEW") + f" residual-income check {ri:,.0f} vs distributable value {fv:,.0f} ({gap:+.1%})")
+            roe = r["roe"][0]
+            hi = float(np.nanmax(roe))
+            if hi > 0.40:
+                fl.append(f"REVIEW ROE reaches {hi:.0%} in the Base case: competition (credit yield, fees, cost to serve) must fade it")
+            if float(r["retained"][0, 0]) < 0:
+                fl.append("REVIEW year-1 retained equity is negative: required_equity_0 is below the model's year-1 requirement "
+                          "(excess capital released in year 1; check equity_0 / required_equity_0)")
+        cal = main.d.get("calibration") or {}
+        if cal.get("revenue_gap") is not None and abs(cal["revenue_gap"]) > 0.05:
+            fl.append(f"REVIEW calibration: drivers give year-0 revenue {cal['revenue_gap']:+.0%} vs the reported base")
+        if cal.get("margin_gap") is not None and abs(cal["margin_gap"]) > 0.02:
+            fl.append(f"REVIEW calibration: drivers give a year-0 pretax margin {cal['margin_gap']:+.1%} pts vs the reported margin")
+    for k, x in u["facts"].items():
+        if isinstance(x, dict) and x.get("date"):
+            age = (dt.date.today() - dt.date.fromisoformat(str(x["date"]))).days
+            if age > 100:
+                fl.append(f"STALE fact {k} dated {x['date']} ({age} days)")
+    for k, x in u["roll_forward"].items():
+        if isinstance(x, dict) and x.get("replace_by"):
+            due = dt.date.fromisoformat(str(x["replace_by"]))
+            fl.append((f"STALE roll_forward.{k} is an estimate past its replace_by date {due}" if dt.date.today() > due
+                       else f"INFO roll_forward.{k} includes a Q4 estimate; replace with the reported figure by {due}"))
+    return fl
+
+
+def _equity_extras(main) -> dict:
+    """Method-specific cross-checks (P/B vs ROE, ROE the price implies, NAV / discount, through-cycle P/E)."""
+    z = np.array([0.0])
+    r = main.value(z, z)
+    ke, g = main.W1, main.tgr
+    out = {"method": main.method, "cost_of_equity": ke}
+    if main.layout == "equity":
+        E1 = float(r["earnings"][0, 0])
+        mcap = main.price * main.shares / main.mult
+        out.update(pe_year1=mcap / E1 if E1 > 0 else None, flows_value=float(r["flows_value_before_discount"][0]),
+                   structural_discount=main.sdisc)
+        if "book" in r:
+            b0 = main.book0
+            out["price_to_book"] = mcap / b0 if b0 else None
+            roe1 = float(r["roe"][0, 0])
+            out["roe_year1"] = roe1
+            # Gordon: P/B = (ROE - g) / (ke - g) -> ROE the price implies (steady state)
+            if b0:
+                out["roe_implied_by_price"] = (mcap / b0) * (ke - g) + g
+            out["roe_path_base"] = [float(x) for x in r["roe"][0][[0, 4, 9, 19, 29]]]
+            out["residual_income_value"] = float(r["residual_income_value"][0])
+    else:
+        out.update(nav_0_ps=main.nav0, value_discount=main.vdisc, price_to_nav=main.price / main.nav0 if main.nav0 else None,
+                   current_discount=1 - main.price / main.nav0 if main.nav0 else None,
+                   nav_ps_y5=float(r["nav_ps"][0, 4]), nav_ps_y10=float(r["nav_ps"][0, 9]),
+                   nav_growth_5y=float((r["nav_ps"][0, 4] / main.nav0) ** 0.2 - 1),
+                   dividend_yield_y1=float(r["div_ps"][0, 0] / main.price), exit_discount_base=float(r["exit_discount"][0]))
+    return out
+
+
+def _run_equity(t, u, main, models, scen, weighted, irr_lr, mcout, price, drift) -> dict:
+    z = np.array([0.0])
+    r = main.value(z, z)
+    per_model = [{"model": main.layout, "source": main.source, "weight": 1.0, "base_value_ps": _f(r["value_ps"][0]),
+                  "wacc": main.W1, "tgr": main.tgr,
+                  "share_value_after_y20": _f((r["pv"][0, 20:].sum() + r["pv_tv"][0]) / r["ev"][0]) if r["ev"][0] else None,
+                  "pv_tv_share": _f(r["pv_tv"][0] / r["ev"][0]) if r["ev"][0] else None, "implied_irr_base": _f(main.implied_irr(0.0, 0.0))}]
+    grids = {"case_values": {c: _f(main.value(np.array([float(POS[c])]))["value_ps"][0]) for c in CASES}}
+    if main.layout == "equity":
+        grids["ke_x_tgr"] = {f"{main.W1 + dw:.2%}": {f"{main.tgr + dg:.2%}": _f(_eq_value(main, main.W1 + dw, main.tgr + dg))
+                                                      for dg in (-0.005, 0.0, 0.005)} for dw in (-0.01, -0.005, 0.0, 0.005, 0.01)}
+    contrast = contrast_impacts(t, u, models) if u.get("contrast") else []
+    bz = {"price": price, "currency": u["currency"]["price"],
+          "price_for_12pct": _price_for(models, 0.12, drift), "price_for_15pct": _price_for(models, 0.15, drift)}
+    return {"u": u, "main": main, "models": models, "scenarios": scen, "weighted": weighted,
+            "bridge": [{"step": f"Expanse-built {main.method} model, Base case", "value_ps": _f(r["value_ps"][0])},
+                       {"step": "+ scenario weighting Conservative/Base/Optimistic 25/50/25", "value_ps": weighted["value_today"]}],
+            "irr_long_run": irr_lr, "irr_long_run_eur": _f(to_eur(irr_lr, drift)) if irr_lr == irr_lr else None,
+            "monte_carlo": mcout, "per_model": per_model, "grids": grids, "flags": _equity_flags(t, main, u),
+            "sheet": {"value_ps": None, "price": None, "upside": None, "wacc": None, "tab": main.d.get("tab"),
+                      "main_source": u.get("main_source")},
+            "engine": _engine_cross(t), "cio_view": None, "contrast": contrast, "buyzone": bz, "drift": drift,
+            "equity": _equity_extras(main)}
+
+
+def _eq_value(m, ke, g):
+    old = m.tgr
+    m.tgr = g
+    try:
+        return float(m.value(np.array([0.0]), wacc=ke)["value_ps"][0])
+    finally:
+        m.tgr = old
+
+
 # ------------------------------------------------------------------ results.json (portfolio-compatible)
 
 def results_json(t: str, R: dict) -> dict:
@@ -1119,7 +1279,10 @@ def results_json(t: str, R: dict) -> dict:
     case = lambda s: {k: v for k, v in s.items() if k != "per_model"}  # noqa: E731
     return {
         "ticker": t, "model": "unified", "as_of": str(u.get("as_of")), "run_date": str(dt.date.today()),
-        "variant": f"unified_{main.layout}", "sleeve": sleeve,
+        "variant": (main.method if main.layout in ("equity", "nav") else f"unified_{main.layout}"), "sleeve": sleeve,
+        "valuation_method": (main.method if main.layout in ("equity", "nav") else
+                             {"standard": "operating_dcf", "serial": "acquirer_dcf"}.get(main.layout, main.layout)),
+        "equity": R.get("equity"),
         "scenarios": {k: {"probability": v["probability"], "central": case(v), "per_model": v["per_model"]}
                       for k, v in sc.items()},
         "weighted": {"central": R["weighted"], "strict": case(sc["Conservative"]), "upper": case(sc["Optimistic"])},
@@ -1128,6 +1291,7 @@ def results_json(t: str, R: dict) -> dict:
         "market": {"price": main.price, "currency": u["currency"]["price"], "price_date": str(u["facts"]["price"].get("date")),
                    "shares_diluted_m": main.shares, "debt_m": main.debt, "cash_m": main.cash, "other_claims_m": main.claims,
                    "wacc": main.W1, "wacc_detail": main.wacc_detail, "terminal_growth": main.tgr,
+                   "discount_rate_basis": ("cost of equity" if main.layout in ("equity", "nav") else "WACC"),
                    "reporting_to_price": main.mult},
         "per_model": R["per_model"], "sensitivities": R["grids"], "flags": R["flags"],
         "three_way": {"user_sheet": R["sheet"], "expanse_engine": R["engine"],
