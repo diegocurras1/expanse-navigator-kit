@@ -3,14 +3,14 @@
 Sleeve rule (suggestion; your label in holdings.yaml always wins, mismatches are flagged):
   core         Q >= 75, durability >= 3.5, balance sheet >= 4, no factor < 2.5, confidence not low
   satellite    not core, Q >= 55, proven business model (positive operating profit)
-  optionality  your list (new-market creators, value depends on a breakout) - never auto-assigned
-Satellite "near core" (high growth + optionality): Q >= 70 and (5y revenue growth >= 15% or optionality evidence).
+  speculative  your list (new-market creators, value depends on a multibagger) - never auto-assigned
+Satellite "near core" (high growth + speculative): Q >= 70 and (5y revenue growth >= 15% or speculative evidence).
 
 Sizing references (profile.yaml sizing; guidance only - used by Fit / Builds, never hard limits):
   core            initial <= 7%; may grow if it proves itself; alert at 10% (Q < 80) or 12% (Q >= 80)
   satellite_near  initial <= 7%; may grow, more carefully; alert at 9%
   satellite       initial ~5%; alert above 6%; first funding sources (subject to execution / earnings)
-  optionality     per profile.yaml sleeve rules
+  speculative     per profile.yaml sleeve rules
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ SECTOR_GROUPS = {
     "Healthcare & life science": ["CRO", "Medical devices", "Medtech & life science", "Life-science tools",
                                   "Diagnostics", "Pharma packaging", "Medtech", "Biotech", "CDMO", "Animal diagnostics",
                                   "Testing laboratories", "Healthcare services"],
-    "Financials": ["Brokerage", "Holding company", "Payments", "Asset management"],
+    "Financials": ["Brokerage", "Holding company", "Payments", "Asset management", "Digital banking"],
     "Aerospace, defence & space": ["Aerospace parts", "Aero engines", "Space", "Aerospace", "Aerospace components",
                                    "Space & defence components", "Defence technology"],
     "Technology hardware": ["Networking", "Networking equipment", "Technology"],
@@ -59,9 +59,9 @@ def suggest(t: str, row: dict, views: dict | None = None) -> dict:
     Q, f = _quality(t)
     conf = (views or {}).get("conf")
     reasons = []
-    if row.get("sleeve") == "optionality":
-        sug = "optionality"
-        reasons.append("your optionality list (not auto-assigned)")
+    if row.get("sleeve") == "speculative":
+        sug = "speculative"
+        reasons.append("your speculative list (not auto-assigned)")
     elif Q is None:
         sug = row.get("sleeve") or "satellite"
         reasons.append("no quality score yet")
@@ -87,20 +87,20 @@ def suggest(t: str, row: dict, views: dict | None = None) -> dict:
     near = False
     if sug == "satellite" and Q is not None and Q >= 70:
         g5 = _growth5(t)
-        if (g5 is not None and g5 >= 0.15) or _has_optionality(t):
+        if (g5 is not None and g5 >= 0.15) or _has_speculative(t):
             near = True
-            reasons.append("near core: Q ≥ 70 with high growth / optionality" + (f" (5y rev CAGR {g5:.0%})" if g5 else ""))
+            reasons.append("near core: Q ≥ 70 with high growth / speculative" + (f" (5y rev CAGR {g5:.0%})" if g5 else ""))
     override = row.get("near_core")
     if override is not None:
         near = bool(override)
     prof = (load_profile().get("sizing") or {})
-    key = "core" if (row.get("sleeve") == "core") else ("optionality" if row.get("sleeve") == "optionality"
+    key = "core" if (row.get("sleeve") == "core") else ("speculative" if row.get("sleeve") == "speculative"
                                                         else ("satellite_near" if near else "satellite"))
     ref = dict(prof.get(key) or {})
     if key == "core" and Q is not None:
         ref["alert"] = ref.get("alert_high_quality" if Q >= 80 else "alert", ref.get("alert"))
     return {"suggested": sug, "label": row.get("sleeve"), "mismatch": bool(row.get("sleeve") not in (sug, None)
-                                                                         and row.get("sleeve") != "optionality"),
+                                                                         and row.get("sleeve") != "speculative"),
             "near_core": near, "size_key": key, "size_ref": ref, "reasons": reasons, "q": Q}
 
 
@@ -116,17 +116,17 @@ def _growth5(t: str):
         return None
 
 
-def _has_optionality(t: str) -> bool:
+def _has_speculative(t: str) -> bool:
     p = company_dir(t) / "quality.yaml"
     try:
         q = yaml.safe_load(p.read_text()) if p.exists() else {}
-        return bool((q or {}).get("optionality"))
+        return bool((q or {}).get("speculative"))
     except Exception:  # noqa: BLE001
         return False
 
 
 def size_flag(weight: float, sug: dict) -> str | None:
-    if sug.get("size_key") == "optionality":
+    if sug.get("size_key") == "speculative":
         return None                     # soft mental model only (the user 2026-12-08)
     ref = sug.get("size_ref") or {}
     alert = ref.get("alert")

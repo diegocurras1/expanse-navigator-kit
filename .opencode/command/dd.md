@@ -16,13 +16,19 @@ Use `uv run expanse status <T...>` at any point to see which steps are done. Res
 - **Refreshes (company already researched):** analyst writes only a dated delta (≤ 600 words); phase 1 of red/bull is
   skipped unless the thesis changed; phase 2 audits only what changed plus the proposed items.
 - **Phase 2 cap:** ≤ 400 words + one table; all proposals measured in ONE `expanse ustress` call per company.
+- **Phase 1 does not measure** (2026-12-14): for a NEW company the model does not exist yet, so red team / bull advocate phase 1
+  write proposals as `key=value` lines only and never try `expanse stress/reverse/ustress` (it fails on the blank template and
+  wastes calls). Measuring is phase 2.
+- **Non-US filers:** fetch the latest interim report / results exhibits with `expanse fetch T <url> --name ...` before research
+  (EDGAR 6-K exhibits, annual-report PDFs); then `expanse pack T` so the topic map covers them. If multi-year history is
+  missing, ask the user for screenshots (Fiscal.ai / Koyfin / stockanalysis.com) at the START, not after research.
 - CIO rulings are written while nothing else is pending; reruns are in-memory (`ustress`) until the final `unified`.
 
 ## 1. Setup and facts (deterministic; you run these)
 0. **Holding or watchlist?** If T is not in `portfolio/holdings.yaml`, ask the user whether it is held today (and its weight).
    Held → add to `positions` with weight; otherwise `expanse new` registers it under `watchlist`.
 For each ticker T:
-1. `uv run expanse new T --sleeve <core|satellite|optionality|watchlist> [--symbol <yfinance symbol>] [--name "..."]`. This registers T in `holdings.yaml` and checks the price feed.
+1. `uv run expanse new T --sleeve <core|satellite|speculative|watchlist> [--symbol <yfinance symbol>] [--name "..."]`. This registers T in `holdings.yaml` and checks the price feed.
 2. `uv run expanse sources T`. It extracts your local notes folder and deep-dive files, fetches the latest SEC filings, and writes `sources/manifest.json`.
 3. Fundamentals:
    - US and IFRS SEC filers: `uv run expanse fundamentals T`.

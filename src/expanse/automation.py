@@ -24,6 +24,7 @@ from ruamel.yaml import YAML
 from .io import company_dir, load_assumptions, root
 from .scenarios import run_valuation
 from .schema import Assumptions
+from .legacy import upgrade as _legacy_upgrade
 
 
 def _ry():
@@ -208,7 +209,7 @@ def monitors_from_redteam(ticker: str) -> Path:
 
 def _latest_run(t: str) -> Path:
     """Latest unified run if one exists (it drives decisions), else the latest engine run."""
-    runs = sorted(p for p in (company_dir(t) / "runs").iterdir() if (p / "results.json").exists() and "_outcomes" not in p.name)
+    runs = sorted(p for p in (company_dir(t) / "runs").iterdir() if (p / "results.json").exists() and "_outcomes" not in p.name and "_speculative" not in p.name)
     uni = [p for p in runs if "_unified" in p.name]
     return (uni or runs)[-1]
 
@@ -219,7 +220,7 @@ def _pc(x, d=1):
 
 def company_block(t: str) -> dict:
     rd = _latest_run(t)
-    R = json.loads((rd / "results.json").read_text())
+    R = _legacy_upgrade(json.loads((rd / "results.json").read_text()))
     q = yaml.safe_load((company_dir(t) / "quality.yaml").read_text()) if (company_dir(t) / "quality.yaml").exists() else None
     bz = R.get("buyzone") or {}
     return {"t": t, "run": rd.name, "R": R, "q": q, "bz": bz}

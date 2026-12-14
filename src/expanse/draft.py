@@ -334,7 +334,7 @@ def draft(ticker: str, variant: str = "standard", sleeve: str | None = None, nam
         A["embedded_lending"] = {"credit_book_0": TODO, "credit_book_growth": TODO, "equity_ratio": TODO}
     if variant == "private_preipo":
         A["private_preipo"] = {"last_round_valuation": TODO, "last_round_date": TODO}
-        A["scenarios"]["breakout"] = {"probability": 0.10, "narrative": TODO, "overrides": TODO}
+        A["scenarios"]["multibagger"] = {"probability": 0.10, "narrative": TODO, "overrides": TODO}
         A["scenarios"]["base"]["probability"] = 0.40
         A["confidence"]["rating"] = "low"
     if variant == "holdco_nav":

@@ -46,5 +46,5 @@ A score far below these ranges must be explained factor by factor in `why_not_hi
 - Treating an execution record as a moat.
 - Lenders and embedded finance: judge the balance sheet on capital ratios and funding, not on
   net debt/EBITDA.
-- Optionality names: a low score here is expected. Fill in `optionality.evidence_strength`
+- Speculative names: a low score here is expected. Fill in `speculative.evidence_strength`
   (0 = narrative, 1 = commercially proven) and `thesis_health` (1 = all signals intact).

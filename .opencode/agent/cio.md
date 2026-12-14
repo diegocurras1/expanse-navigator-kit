@@ -66,10 +66,10 @@ Follow `AGENTS.md`, `profile.yaml` and the frameworks in `frameworks/` exactly.
 4. **Numbers come from the engine only.** Quote `results.json` and `report.md`. Never do valuation
    maths in prose. If a number is missing, run the engine.
 5. **Portfolio fit.** Run `uv run expanse rank` and `uv run expanse portfolio`. Name the
-   next-euro recipient and the funding source (plain satellites first, then near-core, then core; **never** optionality
+   next-euro recipient and the funding source (plain satellites first, then near-core, then core; **never** speculative
    unless its thesis is broken). Apply guidance flexibly: the user prefers higher long-run IRR to fixed
    sleeve sizes. Report AI-hardware, Nordic, US and Mag-7 exposure without imposing caps.
-6. **Optionality sleeve:** buy in steps (ideally after 30%+ drawdowns), no averaging down, no
+6. **Speculative sleeve:** buy in steps (ideally after 30%+ drawdowns), no averaging down, no
    valuation trims, exit only on a thesis break. Rank it separately.
 7. **Decision discipline:** act only at earnings or quarterly reviews. Switch only if the gap is
    ≥ ~3 points a year **and** a pre-written thesis-break signal has been hit. If nothing clears the

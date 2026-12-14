@@ -17,7 +17,8 @@ DEFAULTS = {
     "local_scan_exclude": [],               # sibling folder names never scanned
     "github_repo": None,                    # owner/repo used by `expanse backup`
     "serial_main": [],                      # tickers whose main model is the serial (40-year) structure
-    "optionality": [],                      # optionality-sleeve tickers (outcome trees); holdings.yaml sleeves also count
+    "speculative": [],                      # speculative-sleeve tickers; holdings.yaml sleeves also count
+    "muse_export": False,                   # nightly push of data/expanse to the Muse repo (expanse export)
     "aliases": {},                          # ticker -> extra names for filing / folder matching
     "news_aliases": {},                     # ticker -> names that must appear in a headline
     "examples": {"ticker": "ACME", "ticker2": "ACME2", "yahoo_non_us": "ACME.TO", "trade": "trimmed ACME after Q3"},
@@ -34,12 +35,12 @@ def get() -> dict:
     return out
 
 
-def optionality_tickers() -> list[str]:
-    """Optionality names: settings list, else every holding labelled optionality in holdings.yaml."""
-    s = list(get()["optionality"] or [])
+def speculative_tickers() -> list[str]:
+    """Speculative names: settings list, else every holding labelled speculative in holdings.yaml."""
+    s = list(get()["speculative"] or [])
     try:
         h = yaml.safe_load((root() / "portfolio" / "holdings.yaml").read_text()) or {}
-        s += [p["ticker"] for p in h.get("positions") or [] if p.get("sleeve") == "optionality" and p["ticker"] not in s]
+        s += [p["ticker"] for p in h.get("positions") or [] if p.get("sleeve") == "speculative" and p["ticker"] not in s]
     except Exception:  # noqa: BLE001
         pass
     return s

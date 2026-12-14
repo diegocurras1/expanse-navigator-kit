@@ -12,8 +12,8 @@ Everything runs **on your own computer** with **your own** AI subscription. Noth
 
 | Part | What it does |
 |---|---|
-| **Engine** (`src/expanse`, Python) | Quality score (9 factors), your 30-year DCF (standard or serial-acquirer), an independent engine model, scenarios 25/50/25, Monte Carlo, reverse DCF, 5y / 10y / long-run returns, buy-below prices, Excel workbooks with live formulas, outcome trees for optionality names, portfolio exposures, rankings |
-| **Dashboard** (`uv run expanse ui`) | Local web pages: holdings, watchlist, quality matrix, DCF models year by year, optionality, monitors, news, performance |
+| **Engine** (`src/expanse`, Python) | Quality score (9 factors), your 30-year DCF (standard or serial-acquirer), an independent engine model, scenarios 25/50/25, Monte Carlo, reverse DCF, 5y / 10y / long-run returns, buy-below prices, Excel workbooks with live formulas, a scenario playbook for speculative names (five 2036 scenarios, evidence / conviction / reference weights), a watchlist quick screen, portfolio exposures, rankings |
+| **Dashboard** (`uv run expanse ui`) | Local web pages: holdings, watchlist, quality matrix, DCF models year by year, speculative sleeve, monitors, news, performance |
 | **AI agents** (`.opencode/`) | CIO (you talk to it), analyst, red team, bull advocate, modeler, monitor; commands `/dd`, `/dcf`, `/earnings`, `/review`, `/switch`, `/portfolio`, `/rerun` |
 | **Frameworks** (`frameworks/`) | The rules the engine and agents follow. Read `frameworks/investing_framework.md` first |
 | **Templates** | `profile.yaml` (your rules), `settings.yaml` (your contact, folders), `portfolio/holdings.yaml`, `companies/_TEMPLATE/` |
@@ -81,7 +81,7 @@ a sheet, the modeler builds the inputs in the same structure (`standard_expanse.
 
 ## 5. Your portfolio
 
-- Edit `portfolio/holdings.yaml` (weights as fractions; `sleeve: core | satellite | optionality`), or use the dashboard
+- Edit `portfolio/holdings.yaml` (weights as fractions; `sleeve: core | satellite | speculative`), or use the dashboard
   page **Edit holdings** (paste a list like `ACME 6%` or a broker screenshot).
 - Record every decision in `portfolio/journal.md` with the probabilities you believed at the time.
 - `uv run expanse portfolio` / `uv run expanse rank` for exposures, flags and forced rankings.

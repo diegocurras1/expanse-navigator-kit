@@ -73,7 +73,7 @@ scenarios:
 ## Scenarios
 - Probabilities are specific to the company and sum to 1.
 - `base` has no overrides.
-- `breakout` (~10%) is for possible new-market creators. Make its growth and margin evidence-based,
+- `multibagger` (~10%) is for possible new-market creators. Make its growth and margin evidence-based,
   not blue-sky.
 - `premium_shift` moves the net exit premium for a scenario, e.g. −0.10 in the bear case. It must
   not repeat a risk that is already applied through `multiple`.

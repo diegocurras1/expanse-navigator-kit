@@ -78,14 +78,14 @@ def test_peak_margin_guard(base_dict, anch):
     Assumptions.model_validate(d)
 
 
-def test_probabilities_and_breakout(base_dict):
+def test_probabilities_and_multibagger(base_dict):
     d = base_dict
     d["scenarios"]["bear"] = {"probability": 0.2, "narrative": "bear"}
     with pytest.raises(ValidationError, match="sum to"):
         Assumptions.model_validate(d)
     d["scenarios"]["base"]["probability"] = 0.8
-    d["sleeve"] = "optionality"
-    with pytest.raises(ValidationError, match="breakout"):
+    d["sleeve"] = "speculative"
+    with pytest.raises(ValidationError, match="multibagger"):
         Assumptions.model_validate(d)
 
 
@@ -176,8 +176,8 @@ def test_embedded_lending_deducts_book_equity(base_dict, anch, inp):
 def test_private_preipo_confidence_capped(base_dict, inp):
     d = base_dict
     d["variant"] = "private_preipo"
-    d["sleeve"] = "optionality"
-    d["scenarios"] = {"base": {"probability": 0.9, "narrative": "b"}, "breakout": {"probability": 0.1, "narrative": "x"}}
+    d["sleeve"] = "speculative"
+    d["scenarios"] = {"base": {"probability": 0.9, "narrative": "b"}, "multibagger": {"probability": 0.1, "narrative": "x"}}
     d["private_preipo"] = {"last_round_valuation": inp(1000.0), "last_round_date": "2026-06-01"}
     with pytest.raises(ValidationError, match="confidence must be 'low'"):
         Assumptions.model_validate(d)

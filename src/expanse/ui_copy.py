@@ -9,7 +9,7 @@ ACTIONS = {
     "refresh_all": {
         "label": "Refresh prices & models", "where": "Portfolio · Freshness & calendar", "time": "≈3–5 min (all names)",
         "does": "Downloads today's price for every holding and watchlist name, writes it into each model's price fact, reruns your "
-                "unified DCF and the optionality outcome trees, drifts your weights with prices since your last snapshot, then updates "
+                "unified DCF and the speculative outcome trees, drifts your weights with prices since your last snapshot, then updates "
                 "performance, the earnings calendar and the stress page.",
         "writes": "price facts in unified.yaml / assumptions.yaml / outcomes.yaml, new dated runs, research/calendar.json, portfolio/stress.json. "
                   "Price moves larger than 40% are NOT written (split / unit check) and are reported in the job log.",
@@ -39,8 +39,8 @@ ACTIONS = {
         "writes": "portfolio/stress.json only. Models are not changed.", "when": "After model changes or a price refresh (Refresh prices & models already does it).",
         "cli": "uv run expanse pstress"},
     "outcomes_all": {
-        "label": "Rerun outcome trees", "where": "Optionality", "time": "≈5 s",
-        "does": "Recomputes the breakout / success / muddle / failure trees for the optionality names from companies/<T>/outcomes.yaml.",
+        "label": "Rerun outcome trees", "where": "Speculative", "time": "≈5 s",
+        "does": "Recomputes the multibagger / success / muddle / failure trees for the speculative names from companies/<T>/outcomes.yaml.",
         "writes": "new dated runs/<date>_outcomes.", "when": "After editing an outcomes.yaml (probabilities, margins, multiples).",
         "cli": "uv run expanse outcomes TICKER [TICKER …]"},
     "backup": {
@@ -78,7 +78,7 @@ ACTIONS = {
     # per company
     "refresh": {
         "label": "Refresh price + model", "where": "Company page · Update", "time": "≈10 s",
-        "does": "Today's price into this name's facts, then reruns its unified DCF (and outcome tree for optionality names).",
+        "does": "Today's price into this name's facts, then reruns its unified DCF (and outcome tree for speculative names).",
         "writes": "price facts + a new dated run for this name.", "when": "Any time you want this name's numbers at today's price.",
         "cli": "uv run expanse refresh TICKER"},
     "engine_run": {
@@ -146,10 +146,12 @@ GLOSSARY = [
     ("Q (quality)", "Quality score 0–100 from the 9-factor framework (growth runway, durability, moat, margins & FCF, economic spread, "
      "dependencies, capital allocation, governance, balance sheet)."),
     ("Confidence", "How much the model can be trusted (data quality, how much value is far in the future, unobservable drivers)."),
-    ("Sleeve", "Core, satellite or optionality. The engine suggests one from quality and balance-sheet rules; your label always wins."),
-    ("Near core", "A satellite close to core (Q ≥ 70 with high growth or optionality): initial size reference up to 7%."),
-    ("Outcome tree", "Decision model for optionality names: four 10-year outcomes (breakout, success, muddle, failure) with probabilities; "
-     "gives the probability-weighted return and the breakout probability the price needs."),
+    ("Sleeve", "Core, satellite or speculative. The engine suggests one from quality and balance-sheet rules; your label always wins."),
+    ("Near core", "A satellite close to core (Q ≥ 70 with high growth or speculative): initial size reference up to 7%."),
+    ("Speculative playbook", "Decision model for speculative names: five scenarios valued in 2036 (severe bear, bear, base, optimistic, "
+     "multibagger; 'multibagger' only when it pays at least 3x), weighted three ways: evidence, conviction (tied to dated milestones) "
+     "and a fixed reference line. Gives the expected multiple, the chance of loss and the revenue the price needs."),
+    ("Outcome tree", "The older four-outcome model (multibagger, success, muddle, failure), kept for names without a playbook file."),
     ("Proposal", "A change the CIO thinks your inputs need, backed by evidence. Your input stays until you accept it."),
     ("Contrast", "Expanse evidence that differs from your input, measured but not applied and not proposed."),
     ("Monitor", "A pre-written thesis-break test (e.g. 'EBIT margin below 6.5% for two quarters'). BREAK = the test is due and failed; "

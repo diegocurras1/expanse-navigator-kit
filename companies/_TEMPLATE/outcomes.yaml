@@ -1,4 +1,4 @@
-# Optionality outcome tree (decision model for the optionality sleeve; src/expanse/outcomes.py).
+# Speculative outcome tree (decision model for the speculative sleeve; src/expanse/outcomes.py).
 # Four 10-year outcomes. Every number carries source/date/type or sits in the outcome's evidence list.
 # equity_y10 = revenue_y10 x margin_y10 (owner earnings: FCF or net income, SBC as a cost) x exit_multiple + net_cash_y10
 # Run: uv run expanse outcomes TICKER
@@ -7,9 +7,10 @@ as_of: 'YYYY-MM-DD'
 price_currency: USD
 fx_drift_vs_eur: 0.0            # same convention as unified.yaml currency.fx_drift_vs_eur
 dilution_pa: 0.02               # default net share-count growth per year (override per outcome)
-evidence_score: 3               # 1-5: how much of the breakout path is already visible in reported numbers
+evidence_score: 3               # 1-5: how much of the multibagger path is already visible in reported numbers
 thesis_health: intact           # intact | watch | strained | broken (from monitors.yaml)
-breakout_probability_justification: null   # required if breakout P > 30%
+multibagger_probability_justification: null   # required outside 10-15% and above 30%: evidence, and for a higher weight the trend
+                                              # (growth acceleration, must-be-true progress, thesis trend) and potential that support it
 start:
   price:   {value: null, source: "expanse price", date: null, type: reported}
   shares:  {value: null, source: "", date: null, type: reported}     # millions, diluted
@@ -17,7 +18,7 @@ start:
   net_cash: {value: 0, source: "", date: null, type: reported}       # millions; negative = net debt
   reporting_to_price: {value: 1.0, source: "", date: null, type: calc}
 outcomes:
-  breakout:
+  multibagger:
     probability: 0.15
     description: "What the world looks like in year 10"
     revenue_cagr: null            # or revenue_y10
@@ -25,7 +26,12 @@ outcomes:
     exit_multiple: null           # on year-10 owner earnings; a mature multiple
     dilution_pa: null
     net_cash_y10: null            # default = start net cash
-    evidence: ["what has to be true", "what we have already seen (source)"]
+    # optional instead of revenue/margin/multiple: business lines with their own margin and multiple
+    # segments:
+    #   - {name: owned infrastructure, revenue_y10: null, margin_y10: null, exit_multiple: null}
+    #   - {name: AI rental, revenue_y10: null, margin_build: {costs: {compute: null, opex: null}, tax_rate: 0.21}, exit_multiple: null}
+    # optional instead of margin_y10: margin_build: {costs: {cogs: null, compute: null, opex: null, sbc: null}, tax_rate: 0.21, reinvestment_pct: 0}
+    evidence: ["Must be true: what has to be true", "Seen: what we have already seen (source)"]
   success:
     probability: 0.30
     revenue_cagr: null
@@ -42,5 +48,8 @@ outcomes:
     probability: 0.20
     equity_value_y10: null        # or revenue/margin/multiple; floor = liquidation / net cash
     evidence: []
+options: []                       # optional independent add-ons (e.g. a new product readout), on top of the four branches:
+#  - {name: FIND, probability: 0.20, value_y10: {multibagger: null, success: null, muddle: 0, failure: 0}, description: "", evidence: []}
+#    value_y10 = extra year-10 equity if the option works in that branch; the run shows each branch with and without it
 signposts:                        # what moves probability between branches (feeds monitors.yaml)
-  - {signal: "", moves: "breakout +", by: "YYYY-MM-DD"}
+  - {signal: "", moves: "multibagger +", by: "YYYY-MM-DD"}

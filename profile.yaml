@@ -1,6 +1,6 @@
 # Investor profile and portfolio guidance (template). Edit to match YOUR rules; every agent reads this file.
 # Rule types: hard (engine blocks) | guidance (flagged, CIO may override with a reason) | report (shown only)
-as_of: 2026-12-10
+as_of: 2026-12-14
 investor:
   type: individual, long-only
   base_currency: EUR            # returns are reported in this currency
@@ -10,16 +10,16 @@ objectives:
   benchmarks: [S&P 500]
 decision_weighting:
   primary: [quality_framework, dcf_framework]
-  supporting: [optionality_sleeve_rules, portfolio_guidance]
+  supporting: [speculative_sleeve_rules, portfolio_guidance]
 sleeves:
   core: {description: High-quality core compounders, ranking: standard}
   satellite: {description: Secular-growth satellites, ranking: standard}
-  optionality:
-    description: New-market creators with a right tail (breakout scenario)
-    ranking: optionality
+  speculative:
+    description: New-market creators with a right tail (multibagger scenario)
+    ranking: speculative
     rules:
       - {rule: buy_in_steps, type: guidance}
-      - {rule: no_averaging_down, type: hard}
+      - {rule: adds_only_if_add_test, type: hard}
       - {rule: no_valuation_trims, type: hard}
       - {rule: exit_only_on_thesis_break, type: hard}
       - {rule: never_funding_source_unless_thesis_break, type: hard}
@@ -37,9 +37,9 @@ sizing:
   core:           {initial_max: 0.07, alert: 0.10, alert_high_quality: 0.12, type: guidance}
   satellite_near: {initial_max: 0.07, alert: 0.09, type: guidance}
   satellite:      {initial_max: 0.05, alert: 0.06, type: guidance}
-  optionality:    {type: info}
+  speculative:    {type: info}
 sleeve_rule:
   core: "Q >= 75, durability >= 3.5, balance sheet >= 4, no factor < 2.5, confidence not low"
   satellite: "not core, Q >= 55, proven business model"
-  satellite_near: "Q >= 70 and (5y revenue CAGR >= 15% or optionality evidence)"
-  optionality: "your list (never auto-assigned)"
+  satellite_near: "Q >= 70 and (5y revenue CAGR >= 15% or speculative evidence)"
+  speculative: "your list (never auto-assigned)"

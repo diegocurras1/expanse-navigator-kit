@@ -89,7 +89,8 @@ Measure each proposal with `uv run expanse ustress <T> "key=value;key=value" ...
 `src/expanse/unified.py::ustress`). Propose changes as `contrast:` items (name, user, expanse, evidence, apply).
 Never edit `unified.yaml` or `sheet_dcf.yaml`.
 
-## Speed rules (all research agents, 2026-12-04)
+## Speed rules
+- **Phase 1 does not measure** when the company is new (no `assumptions.yaml` filled / no `unified.yaml`): write proposals as `key=value` lines; measuring happens in phase 2. (all research agents, 2026-12-04)
 - **Start from `companies/<T>/sources/pack.md`** (built by `expanse sources`/`expanse pack`): key numbers, your tab,
   filing section map (file:line), pointers. Read filing *sections* by line range; never read a whole 10-K.
 - **Budget:** ≤ 25 tool calls per company per phase. Stop when more reading would not change a number or a ruling.

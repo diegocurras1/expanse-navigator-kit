@@ -95,7 +95,7 @@ your own model structures are the decision model (`frameworks/dcf.md` §0).
 5. **Risks:** declare each risk once with a single channel (growth / margin / multiple /
    discount_rate / probability) and apply it only through that channel. The engine rejects double
    counts. **Never bypass a check.** Fix the input or add the justification field the check asks for.
-6. **Scenarios:** bear / base / bull with company-specific probabilities, plus breakout (~10%) for
+6. **Scenarios:** bear / base / bull with company-specific probabilities, plus multibagger (~10%) for
    potential new-market creators. The base scenario has no overrides; base values live in `drivers:`.
 7. Run, in order:
    - `uv run expanse validate <T>`;

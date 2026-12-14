@@ -100,7 +100,7 @@ def group_weights(rows: list[dict], key: str) -> dict[str, float]:
 
 def fit(candidate: str, weight: float | None = None, fund: str | None = None) -> dict:
     """Assess adding `candidate` (watchlist or existing holding) at `weight`, funded from `fund` (default: the
-    lowest-ranked core/satellite holding per the decision rules; never the optionality sleeve unless broken)."""
+    lowest-ranked core/satellite holding per the decision rules; never the speculative sleeve unless broken)."""
     from . import portfolio as P
     h = holdings()
     prof = load_profile()
@@ -179,10 +179,10 @@ def fit(candidate: str, weight: float | None = None, fund: str | None = None) ->
                 + (sf if sf else f"initial up to {ini:.0%}") + " · guidance, not a limit"))
     if sug.get("mismatch"):
         sig.append(("info", f"sleeve rule suggests {sug['suggested']} (label: {sug['label']}): {'; '.join(sug['reasons'])}"))
-    if cand.get("sleeve") == "optionality":
-        sig.append(("info", "optionality sleeve: buy in steps (ideally after 30%+ drawdowns), no averaging down"))
-    if any(any(r["ticker"] == ft and r.get("sleeve") == "optionality" for r in pos) for ft, _ in funded):
-        sig.append(("bad", "funding from the optionality sleeve is not allowed unless its thesis is broken"))
+    if cand.get("sleeve") == "speculative":
+        sig.append(("info", "speculative sleeve: buy in steps (ideally after 30%+ drawdowns); adds only if the playbook add test passes"))
+    if any(any(r["ticker"] == ft and r.get("sleeve") == "speculative" for r in pos) for ft, _ in funded):
+        sig.append(("bad", "funding from the speculative sleeve is not allowed unless its thesis is broken"))
     for tg in ("ai_hardware", "mag7", "nordic"):
         if tg in tags:
             sig.append(("info", f"adds {tg.replace('_', ' ')} exposure (reported, not capped)"))
@@ -192,7 +192,7 @@ def fit(candidate: str, weight: float | None = None, fund: str | None = None) ->
 
 def funding_order(exclude: str | None = None) -> list[str]:
     """Decision-rule funding order: plain satellites (lowest-ranked first), then near-core satellites, then core.
-    Optionality is never a funding source."""
+    Speculative is never a funding source."""
     from . import portfolio as P
     from .sleeves import suggest
     h = holdings()
@@ -281,15 +281,15 @@ def suggest_builds() -> list[Path]:
         tilt = {}
         for t, w in base.items():
             x = meta[t].get(key)
-            if x is None or pos[[r["ticker"] for r in pos].index(t)].get("sleeve") == "optionality":
-                tilt[t] = w          # unmodelled / optionality: unchanged
+            if x is None or pos[[r["ticker"] for r in pos].index(t)].get("sleeve") == "speculative":
+                tilt[t] = w          # unmodelled / speculative: unchanged
                 continue
             ref = 0.15 if key == "cio5" else 80
             scale = 1 + (x - ref) / (0.15 if key == "cio5" else 20)
             tilt[t] = w * max(0.3, min(1.8, scale))
         ws = norm(tilt)
         p.write_text(yaml.safe_dump({"name": name.replace("_", " ").title(), "note":
-                                     f"Auto reference build {dt.date.today()}: current names reweighted by {key} (optionality and unmodelled unchanged), bounds 1% to each name's sizing alert. Edit freely.",
+                                     f"Auto reference build {dt.date.today()}: current names reweighted by {key} (speculative and unmodelled unchanged), bounds 1% to each name's sizing alert. Edit freely.",
                                      "weights": ws}, sort_keys=False))
         written.append(p)
     return written
@@ -316,7 +316,7 @@ def perf(force: bool = False) -> dict:
     snaps = []
     for sp in sorted(HIST().glob("holdings_*.yaml")):
         try:
-            sd = yaml.safe_load(sp.read_text())
+            sd = __import__('expanse.legacy', fromlist=['upgrade']).upgrade(yaml.safe_load(sp.read_text()))
             snaps.append((pd.Timestamp(str(sd["as_of"])), sd))
         except Exception:  # noqa: BLE001
             pass
@@ -467,7 +467,7 @@ def exposure_data(rows: list[dict]) -> dict:
     names = []
     for r in rows:
         v = r.get("views") or {}
-        if r.get("sleeve") == "optionality":
+        if r.get("sleeve") == "speculative":
             # judged on the outcome tree: its 5y DCF figures are kept out of group averages
             v = {**v, "user5": None, "userLR": None, "cio5": None, "eng5": None, "has_cio": False}
         names.append({"t": r["ticker"], "n": r.get("name"), "w": float(r.get("weight") or 0),

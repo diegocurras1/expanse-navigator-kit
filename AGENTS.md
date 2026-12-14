@@ -27,7 +27,7 @@ framework and his DCF framework. All agents read this file.
 | Per-company thesis, assumptions, runs | `companies/<TICKER>/` |
 | Decision journal (with stated probabilities) | `portfolio/journal.md` |
 
-Priorities: **the quality framework and the DCF framework come first.** Optionality-sleeve rules
+Priorities: **the quality framework and the DCF framework come first.** Speculative-sleeve rules
 protect the upside tail. Portfolio guidance is applied flexibly: the user values long-run IRR above
 fixed sleeve sizes. AI-hardware, Nordic and US exposure are **reported, not capped**.
 
@@ -58,7 +58,7 @@ uv run expanse price ACME             # price, FX and market data snapshot
 uv run expanse extract <file> ACME    # PDF/DOCX -> text in companies/ACME/sources/
 uv run expanse import <file> ACME --provider tikr|koyfin|fiscal
 uv run expanse changelog ACME         # diff of the last two runs, sorted into the 5 categories
-uv run expanse rank                   # forced rankings (core/satellite; optionality separately)
+uv run expanse rank                   # forced rankings (core/satellite; speculative separately)
 uv run expanse portfolio              # exposures, guidance flags, deployment of cash
 uv run pytest                         # engine tests
 ```
@@ -82,9 +82,10 @@ uv run pytest                         # engine tests
 - Switch only if the expected-return gap is ≥ ~3 points a year **and** a pre-written thesis-break
   signal has been hit.
 - Fund new ideas in this order: lowest-ranked plain satellites, then near-core satellites, then core. **Never** fund from the
-  optionality sleeve unless its thesis has broken.
-- Optionality sleeve: buy in steps (ideally after 30%+ drawdowns), no averaging down, no valuation
-  trims, exit only on a thesis break. Sizing is flexible when IRR justifies it.
+  speculative sleeve unless its thesis has broken.
+- Speculative sleeve (`frameworks/speculative_playbook.md`): buy in steps (ideally after 30%+ drawdowns); adds and averaging
+  down only when the add test passes (evidence expected multiple > 1.0x, first on asymmetry, milestones met); no valuation
+  trims; exit only on a thesis break. Size follows the conviction lens; the evidence lens decides adds.
 - Cash is deployable. Name the next-euro recipient. If nothing clears the hurdle, say so. Do not
   force cash into weak ideas.
 - Forced rankings have no ties.

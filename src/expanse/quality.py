@@ -36,11 +36,11 @@ def ranking_score(central_cagr: float, Q: float) -> float:
     return 100 * central_cagr + 0.1 * (Q - 80)
 
 
-def optionality_score(pw_cagr_incl_breakout: float, evidence_strength: float, thesis_health: float) -> float:
-    """Optionality sleeve: prob-weighted CAGR incl. breakout (pp) + 5×evidence + 3×thesis health."""
+def speculative_score(pw_cagr_incl_multibagger: float, evidence_strength: float, thesis_health: float) -> float:
+    """Speculative sleeve: prob-weighted CAGR incl. multibagger (pp) + 5×evidence + 3×thesis health."""
     if not (0 <= evidence_strength <= 1 and 0 <= thesis_health <= 1):
         raise ValueError("evidence_strength and thesis_health must be in [0, 1]")
-    return 100 * pw_cagr_incl_breakout + 5 * evidence_strength + 3 * thesis_health
+    return 100 * pw_cagr_incl_multibagger + 5 * evidence_strength + 3 * thesis_health
 
 
 def quality_table(q: Quality) -> list[dict]:

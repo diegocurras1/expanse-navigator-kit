@@ -24,6 +24,7 @@ from .alias import display
 from .io import company_dir, root
 from .mdlite import md_to_html
 from .ui_copy import ACTIONS, GLOSSARY, action_bar, help_text
+from .legacy import upgrade as _legacy_upgrade
 
 FACTORS = ["growth_runway", "durability", "moat", "margins_fcf", "economic_spread", "dependencies",
            "capital_allocation", "governance", "balance_sheet"]
@@ -105,7 +106,7 @@ h1{font-size:22px;margin:4px 0 14px}h2{font-size:17px;margin:22px 0 10px}h3{font
 th{color:var(--mut);font-weight:600;font-size:12px;white-space:nowrap;cursor:pointer;user-select:none}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 tr:hover td{background:var(--panel2)}
 .pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;border:1px solid var(--line);color:var(--mut)}
-.pill.core{color:#5aa9ff;border-color:#5aa9ff55}.pill.satellite{color:#d29922;border-color:#d2992255}.pill.optionality{color:#c084fc;border-color:#c084fc55}
+.pill.core{color:#5aa9ff;border-color:#5aa9ff55}.pill.satellite{color:#d29922;border-color:#d2992255}.pill.speculative{color:#c084fc;border-color:#c084fc55}
 .pill.high{color:var(--good)}.pill.medium{color:var(--warn)}.pill.low{color:var(--bad)}
 .g{color:var(--good)}.w{color:var(--warn)}.b{color:var(--bad)}
 .bar{height:8px;background:var(--panel2);border-radius:4px;overflow:hidden}.bar>i{display:block;height:100%;background:var(--acc)}
@@ -188,7 +189,7 @@ button{font:inherit}
 .pill{border-radius:6px;padding:1px 8px;font-size:11px;font-weight:550;background:var(--panel2);border:1px solid var(--line)}
 .pill.core{color:#6ea8ff;background:rgba(79,140,255,.10);border-color:rgba(79,140,255,.28)}
 .pill.satellite{color:#f5b54a;background:rgba(245,165,36,.10);border-color:rgba(245,165,36,.28)}
-.pill.optionality{color:#c3a2ff;background:rgba(180,140,255,.10);border-color:rgba(180,140,255,.28)}
+.pill.speculative{color:#c3a2ff;background:rgba(180,140,255,.10);border-color:rgba(180,140,255,.28)}
 input.search,select,.menu input,textarea{background:var(--panel);border:1px solid var(--line);color:var(--fg);border-radius:8px;padding:6px 10px;font:inherit}
 input.search:focus,select:focus{border-color:var(--acc);outline:none}
 .abtn button,.menu button,details.adv button,.card button{background:var(--panel2);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:5px 11px;cursor:pointer}
@@ -525,7 +526,7 @@ function filt(inp,tid){const q=inp.value.toLowerCase();document.querySelectorAll
 """
 
 NAV_GROUPS = [
-    ("Portfolio", [("index.html", "Dashboard", "▦"), ("optionality.html", "Optionality", "◈"), ("holdings.html", "Edit holdings", "✎"),
+    ("Portfolio", [("index.html", "Dashboard", "▦"), ("speculative.html", "Speculative", "◈"), ("holdings.html", "Edit holdings", "✎"),
                    ("builds.html", "Builds", "⧉"), ("perf.html", "Performance", "↗"), ("stress.html", "Stress", "⚡")]),
     ("Analysis", [("models.html", "DCF models", "∑"), ("quality.html", "Quality", "★"), ("watchlist.html", "Watchlist", "◎"), ("fit.html", "Fit", "⊕")]),
     ("Research", [("corner.html", "Portfolio Corner", "✉"), ("news.html", "News", "☰"), ("monitors.html", "Monitors", "◉"), ("changes.html", "Changes", "Δ"),
@@ -537,14 +538,49 @@ NAV = [(h, n) for _, items in NAV_GROUPS for h, n, _i in items]          # kept 
 READER_BANNER = ""
 READER = False            # True while building the read-only Reader edition (expanse reader)
 READER_GROUPS = [
-    ("Portfolio", [("index.html", "Dashboard", "▦"), ("optionality.html", "Optionality", "◈"), ("perf.html", "Performance", "↗")]),
+    ("Portfolio", [("index.html", "Dashboard", "▦"), ("speculative.html", "Speculative", "◈"), ("perf.html", "Performance", "↗")]),
     ("Analysis", [("models.html", "DCF models", "∑"), ("quality.html", "Quality", "★"), ("watchlist.html", "Watchlist", "◎")]),
-    ("About", [("framework.html", "Investing framework", "§"), ("guide.html", "Navigator guide", "?"), ("about.html", "About & disclaimers", "ⓘ")]),
+    ("About", [("framework.html", "Investing framework", "§"), ("kit.html", "Build your own", "🧭"), ("guide.html", "Navigator guide", "?"),
+               ("about.html", "About & disclaimers", "ⓘ")]),
 ]
 NAV_MORE: list = []
 
 
 # ------------------------------------------------------------------ helpers
+
+def needs_update(t: str, v: dict | None = None) -> str | None:
+    """Single flag (borrowed from the Muse app): why a held/watched name's model is incomplete, or None."""
+    d = company_dir(t)
+    if not d.exists():
+        return "no research folder yet"
+    if (d / "outcomes.yaml").exists() or (d / "speculative.yaml").exists():
+        return None
+    try:   # holding companies: the holdco_nav engine run IS the decision model (your DCF structures do not fit a holdco)
+        if (yaml.safe_load((d / "assumptions.yaml").read_text()) or {}).get("variant") == "holdco_nav" and (d / "runs").exists():
+            return None
+    except Exception:  # noqa: BLE001
+        pass
+    if not (d / "unified.yaml").exists():
+        return "engine only (no unified DCF)" if (d / "runs").exists() else "no model run yet"
+    return None
+
+
+def _needs_update_note(rows: list[dict]) -> str:
+    nu = [(r["ticker"], r.get("weight") or 0, needs_update(r["ticker"])) for r in rows if r.get("held") and needs_update(r["ticker"])]
+    if not nu:
+        return ""
+    return (f"<p class='small'><span class='pill watch'>Needs update</span> {len(nu)} holdings, {pc(sum(w for _, w, _ in nu), 0)} of the portfolio, "
+            "have no full model yet and are left out of the weighted returns above: "
+            + ", ".join(f"<a href='c/{esc(t)}.html' title='{esc(why)}'>{esc(t)}</a>" if company_dir(t).exists() else f"<span title='{esc(why)}'>{esc(t)}</span>"
+                        for t, _, why in nu) + ".</p>")
+
+
+def _model_cell(t: str, v: dict) -> str:
+    why = needs_update(t, v)
+    if why:
+        return f"<span class='pill watch' title='{esc(why)}'>Needs update</span>"
+    return esc(v.get('model') or 'no run')
+
 
 def esc(x) -> str:
     return html.escape("" if x is None else str(x))
@@ -574,8 +610,8 @@ def td_ret(x, d=1):
 
 
 def _opt_names() -> list[str]:
-    from .settings import optionality_tickers
-    return optionality_tickers()
+    from .settings import speculative_tickers
+    return speculative_tickers()
 
 
 def examples(s: str) -> str:
@@ -636,9 +672,9 @@ def latest_runs(t: str) -> tuple[dict | None, dict | None, str | None, str | Non
         return None, None, None, None
     dirs = sorted(p for p in rd.iterdir() if (p / "results.json").exists())
     uni = [p for p in dirs if "_unified" in p.name]
-    eng = [p for p in dirs if "_unified" not in p.name and "_outcomes" not in p.name]
-    u = json.loads((uni[-1] / "results.json").read_text()) if uni else None
-    e = json.loads((eng[-1] / "results.json").read_text()) if eng else None
+    eng = [p for p in dirs if "_unified" not in p.name and "_outcomes" not in p.name and "_speculative" not in p.name]
+    u = _legacy_upgrade(json.loads((uni[-1] / "results.json").read_text())) if uni else None
+    e = _legacy_upgrade(json.loads((eng[-1] / "results.json").read_text())) if eng else None
     return u, e, (uni[-1].name if uni else None), (eng[-1].name if eng else None)
 
 
@@ -776,7 +812,7 @@ def collect() -> dict:
         ex = P.exposures(h)
         flags = P.guidance_flags(h, rk)
     except Exception as ex_:  # noqa: BLE001
-        rk, dep, ex, flags = {"core_satellite": [], "optionality": [], "unranked": []}, {}, {}, [f"portfolio error: {ex_}"]
+        rk, dep, ex, flags = {"core_satellite": [], "speculative": [], "unranked": []}, {}, {}, [f"portfolio error: {ex_}"]
     return {"h": h, "rows": rows, "rk": rk, "dep": dep, "ex": ex, "flags": flags}
 
 
@@ -797,7 +833,7 @@ def _sug_badge(r: dict) -> str:
 def rank_table(rows: list[dict], tid: str, held: bool) -> str:
     rk_map = {}
     T = lambda lab, tip, n=True: f"<th{' class=n' if n else ''} title='{tip}'>{lab}</th>"  # noqa: E731
-    head = ("<tr><th>Ticker</th><th>Name</th>" + T("Sleeve", "core / satellite / optionality: decides sizing and funding order", False)
+    head = ("<tr><th>Ticker</th><th>Name</th>" + T("Sleeve", "core / satellite / speculative: decides sizing and funding order", False)
             + (T("Weight", "share of the portfolio today (snapshot drifted with prices)") if held else "")
             + T("Sector", "sector; pills flag a sleeve-rule mismatch or a size alert", False)
             + T("Q", "quality score 0-100 from the 9-factor framework (business quality, not price)")
@@ -819,14 +855,14 @@ def rank_table(rows: list[dict], tid: str, held: bool) -> str:
         link = f"<a href='c/{t}.html'>{esc(t)}</a>" if company_dir(t).exists() else esc(t)
         cio5 = v["cio5"] if v.get("has_cio") else None
         ciolr = v["cioLR"] if v.get("has_cio") else None
-        if r.get("sleeve") == "optionality":
-            # decision model = outcome tree: no 5y DCF figures here (see the optionality table below / Optionality page)
-            na = "<td class='n mut' data-v='' title='optionality: judged on its outcome tree, not the 5-year DCF'>tree</td>"
+        if r.get("sleeve") == "speculative":
+            # decision model = outcome tree: no 5y DCF figures here (see the speculative table below / Speculative page)
+            na = "<td class='n mut' data-v='' title='speculative: judged on its scenario model (playbook), not the 5-year DCF'>scen.</td>"
             body.append(
-                "<tr>" + f"<td><b>{link}</b></td><td>{esc(r.get('name'))}</td><td><span class='pill optionality'>optionality</span></td>"
+                "<tr>" + f"<td><b>{link}</b></td><td>{esc(r.get('name'))}</td><td><span class='pill speculative'>speculative</span></td>"
                 + (f"<td class='n' data-v='{r.get('weight', 0)}'>{pc(r.get('weight'))}</td>" if held else "")
                 + f"<td class='small'>{esc(r.get('sector'))}</td><td class='n'>{nm(v['q'], 0)}</td><td class='n'>{nm(v['price'], 2)}</td>"
-                + na * 9 + f"<td><span class='pill {esc(v['conf'])}'>{esc(v['conf'] or '—')}</span></td><td class='small mut'>outcome tree</td></tr>")
+                + na * 9 + f"<td><span class='pill {esc(v['conf'])}'>{esc(v['conf'] or '—')}</span></td><td class='small mut'>speculative model</td></tr>")
             continue
         body.append(
             "<tr>" + f"<td><b>{link}</b></td><td>{esc(r.get('name'))}</td><td><span class='pill {esc(r.get('sleeve'))}'>{esc(r.get('sleeve'))}</span></td>"
@@ -839,7 +875,7 @@ def rank_table(rows: list[dict], tid: str, held: bool) -> str:
             + (td_ret(cio5) if v.get("has_cio") else "<td class='n mut'>=</td>")
             + (td_ret(ciolr) if v.get("has_cio") else "<td class='n mut'>=</td>")
             + td_ret(v["eng5"]) + f"<td class='n'>{pc(v['p15'], 0)}</td><td class='n'>{nm(v['bz15'], 1)}</td>"
-            + f"<td><span class='pill {esc(v['conf'])}'>{esc(v['conf'] or '—')}</span></td><td class='small mut'>{esc(v['model'] or 'no run')}</td></tr>")
+            + f"<td><span class='pill {esc(v['conf'])}'>{esc(v['conf'] or '—')}</span></td><td class='small mut'>{_model_cell(t, v)}</td></tr>")
     return (f"<div class='colbar' data-for='{tid}'></div>"
             f"<div class='tw'><table class='sort colsel' id='{tid}'><thead>{head}</thead><tbody>{''.join(body)}</tbody></table></div>"
             "<div class='small mut'><b>How to read:</b> <b>You 5y</b> = yearly return over 5 years from your model (your inputs + today's facts "
@@ -847,7 +883,7 @@ def rank_table(rows: list[dict], tid: str, held: bool) -> str:
             "<b>LR</b> (long-run) = yearly return if you hold forever and the company delivers exactly the model's cash flows. "
             "<b>Engine 5y</b> = the independent Expanse model. <b>Beat 15%</b> = chance the 5y return beats the 15% hurdle. "
             "<b>Buy below</b> = price below which your model returns 15%/yr. All in EUR. Green ≥ 15%, amber ≥ 10%. "
-            "Optionality names show <b>tree</b>: they are judged on their outcome tree (table below), not on a 5-year DCF.</div>")
+            "Speculative names show <b>scen.</b>: they are judged on their scenario model (table below), not on a 5-year DCF.</div>")
 
 
 def group_table(rows: list[dict], key: str) -> str:
@@ -859,7 +895,7 @@ def group_table(rows: list[dict], key: str) -> str:
         a["n"] += 1
         a["names"].append(r["ticker"])
         d5 = r["views"]["user5"] if r["views"]["user5"] is not None else r["views"]["eng5"]
-        if d5 is not None and r.get("sleeve") != "optionality":
+        if d5 is not None and r.get("sleeve") != "speculative":
             a["d5"] += d5 * r.get("weight", 0)
             a["wd"] += r.get("weight", 0)
     mx = max((a["w"] for a in agg.values()), default=1)
@@ -868,19 +904,19 @@ def group_table(rows: list[dict], key: str) -> str:
         f"<td class='n'>{pc(a['w'])}</td>{td_ret(a['d5'] / a['wd'] if a['wd'] else None)}<td class='small mut'>{', '.join(a['names'])}</td></tr>"
         for k, a in sorted(agg.items(), key=lambda x: -x[1]["w"]))
     return (f"<table class='sort'><thead><tr><th>{esc(key.title())}</th><th class='n'>#</th><th></th><th class='n'>Weight</th>"
-            f"<th class='n' title='weighted 5y return of the core and satellite names in the group (optionality names are judged on their outcome tree and left out)'>Wtd 5y</th><th>Names</th></tr></thead><tbody>{body}</tbody></table>")
+            f"<th class='n' title='weighted 5y return of the core and satellite names in the group (speculative names are judged on their scenario modelee and left out)'>Wtd 5y</th><th>Names</th></tr></thead><tbody>{body}</tbody></table>")
 
 
 def build_index(D: dict) -> str:
     h, rows = D["h"], [r for r in D["rows"] if r["held"]]
     inv = sum(r.get("weight", 0) for r in rows)
-    covered = [r for r in rows if (r["views"]["user5"] is not None or r["views"]["eng5"] is not None) and r.get("sleeve") != "optionality"]
+    covered = [r for r in rows if (r["views"]["user5"] is not None or r["views"]["eng5"] is not None) and r.get("sleeve") != "speculative"]
     from .outcomes import sleeve as _osl
     try:
         OS = _osl()
     except Exception:  # noqa: BLE001
         OS = {}
-    ow = sum(r.get("weight", 0) for r in rows if r.get("sleeve") == "optionality")
+    ow = sum(r.get("weight", 0) for r in rows if r.get("sleeve") == "speculative")
     wsum = sum(r["weight"] for r in covered) or 1
 
     def wavg(k):
@@ -904,9 +940,10 @@ def build_index(D: dict) -> str:
             f"<div class='card kpi'><div class='l' title='weighted 5-year return per year of core + satellite names on your model'>Core + satellite · your model, 5y/yr</div><div class='v {ret_cls(k_d)}'>{pc(k_d)}</div><div class='small mut'>{pc(wsum, 0)} of portfolio · {len(covered)} names · EUR</div></div>",
             f"<div class='card kpi'><div class='l' title='same with every CIO proposal applied'>Core + satellite · CIO view, 5y/yr</div><div class='v {ret_cls(k_c)}'>{pc(k_c)}</div><div class='small mut'>with proposed changes</div></div>",
             f"<div class='card kpi'><div class='l' title='same on the independent Expanse engine'>Core + satellite · engine, 5y/yr</div><div class='v {ret_cls(k_e)}'>{pc(k_e)}</div><div class='small mut'>Expanse engine</div></div>",
-            f"<div class='card kpi'><div class='l'><a href='optionality.html'>Optionality basket</a> · 10y</div><div class='v {ret_cls(OS.get('cagr_10y_eur'))}'>{pc(OS.get('cagr_10y_eur'))}</div>"
+            f"<div class='card kpi'><div class='l'><a href='speculative.html'>Speculative basket</a> · 10y</div><div class='v {ret_cls(OS.get('cagr_10y_eur'))}'>{pc(OS.get('cagr_10y_eur'))}</div>"
             f"<div class='small mut'>{pc(ow, 0)} of portfolio · P(basket ≥15%) {pc(OS.get('p_basket_ge_hurdle'), 0)} · P(−50%) {pc(OS.get('p_basket_loss_gt_50'), 0)}</div></div>",
             "</div>",
+            _needs_update_note(rows),
             (f"<p class='small mut'>Blended (information only, mixes 5y DCF and 10y outcome-tree horizons): "
              f"{pc((k_d or 0) * wsum + (OS.get('cagr_10y_eur') or 0) * ow)} · invested {pc(inv, 0)} / cash {pc(h.get('cash', 0), 0)}</p>" if OS.get("cagr_10y_eur") is not None else ""),
             "<div class='grid g2' style='margin-top:14px'>",
@@ -925,12 +962,12 @@ def build_index(D: dict) -> str:
             "<p><b>Your model</b> is your own DCF with today's facts. The <b>CIO view</b> is your model plus every change the CIO proposes (shown only when it differs). "
             "The <b>engine</b> is an independent model used as a cross-check. <b>5y</b> assumes the price reaches the model value in year 5; "
             "<b>long-run</b> assumes you hold forever and receive the model's cash flows. Returns are yearly, in EUR; the hurdle is 15%.</p>"
-            f"<p><b>Optionality names</b> ({esc(', '.join(_opt_names()))}) are judged on a 10-year outcome tree, not on these columns: see the table below the holdings.</p>"
+            f"<p><b>Speculative names</b> ({esc(', '.join(_opt_names()))}) are judged on the speculative playbook (five 2036 scenarios, evidence and conviction lenses), not on these columns: see the table below the holdings.</p>"
             "<p>Hover any column header for its definition. Click a ticker for the full company page (DCF model, scenarios, thesis tests).</p></div></details>"
             "<input class='search' placeholder='filter…' oninput=\"filt(this,'hold')\"> <span class='small' id='holdFilt'></span>",
             rank_table(rows_sorted, "hold", True),
-            ("<h2>Optionality sleeve · how each name is tracking <span class='small mut'>(outcome tree, not DCF)</span></h2>"
-             + opt_table([r for r in rows_sorted if r.get("sleeve") == "optionality"])) if any(r.get("sleeve") == "optionality" for r in rows) else "",
+            ("<h2>Speculative sleeve · how each name is tracking <span class='small mut'>(playbook evidence lens, not DCF)</span></h2>"
+             + opt_table([r for r in rows_sorted if r.get("sleeve") == "speculative"])) if any(r.get("sleeve") == "speculative" for r in rows) else "",
             "<div class='tabwrap'><div class='tabs'>"
             + "".join(f"<button data-t='g{k}' onclick=\"tab('g{k}',this)\" class='{'on' if i == 0 else ''}'>By {k}</button>"
                       for i, k in enumerate(["sleeve", "sector_group", "sector", "driver", "country"]))
@@ -954,26 +991,36 @@ def donut_block(rows: list[dict]) -> str:
     return exposure_groups(rows)
 
 
-def build_optionality(D: dict) -> str:
+def _add_cell(x: dict, n: dict) -> str:
+    a = x.get("add_test")
+    if not a:
+        return "<span class='mut'>tree model</span>"
+    f = lambda v: "✓" if v else "✗"  # noqa: E731
+    return (f"{f(a['a_evidence_gt_1x'])}{f(a.get('b_first_on_asymmetry'))}{f(a['c_milestones_met'])} "
+            + ("<span class='pill core'>add allowed</span>" if n.get("add_ok") else "<span class='mut'>no add</span>"))
+
+
+def build_speculative(D: dict) -> str:
     from .outcomes import OUTCOMES, sleeve
     S = sleeve()
-    body = ["<h1>Optionality sleeve <span class='small mut'>decision model = outcome tree; DCF is reference only</span></h1>",
-            "<p class='mut'>Judged as a basket: a few breakouts should carry it. Rules (hard): buy in steps, ideally after 30%+ drawdowns; "
-            "no averaging down; no valuation trims; exit only on a thesis break; never a funding source. Ranked on evidence (40%), "
+    body = ["<h1>Speculative sleeve <span class='small mut'>decision model = speculative playbook (five 2036 scenarios, three lenses); DCF is reference only</span></h1>",
+            "<p class='mut'>Judged as a basket: a few multibaggers should carry it. Rules (hard): buy in steps, ideally after 30%+ drawdowns; "
+            + ("" if READER else "adds (and averaging down) only if the add test passes; ")
+            + "no valuation trims; exit only on a thesis break; never a funding source. Ranked on evidence (40%), "
             "thesis health (30%) and payoff (30%), not on the DCF.</p>", action_bar([("outcomes_all",)], "Update"),
             f"<p class='small mut'>Sleeve weight {pc(S.get('total_weight'))} of the portfolio (information only). Sizing is your call: this sleeve is "
             "normally smaller than core and satellites, with deliberate exceptions for high growth and visionary teams.</p>"]
     if "expected_payoff" in S:
-        bn = S.get("breakouts_needed")
+        bn = S.get("multibaggers_needed")
         body.append("<div class='grid g4'>"
                     f"<div class='card kpi'><div class='l'>Basket 10y (prob-weighted)</div><div class='v {ret_cls(S['cagr_10y_eur'])}'>{pc(S['cagr_10y_eur'])}</div><div class='small mut'>expected payoff {nm(S['expected_payoff'], 2)}x</div></div>"
                     f"<div class='card kpi'><div class='l'>P(basket ≥ 15%/yr)</div><div class='v'>{pc(S['p_basket_ge_hurdle'], 0)}</div><div class='small mut'>all outcome combinations</div></div>"
                     f"<div class='card kpi'><div class='l'>P(basket loses &gt; 50%)</div><div class='v'>{pc(S['p_basket_loss_gt_50'], 0)}</div><div class='small mut'>10 years</div></div>"
-                    f"<div class='card kpi'><div class='l'>Breakouts needed for 15%</div><div class='v'>{bn if bn is not None else 'none suffice'}</div>"
-                    f"<div class='small mut'>{esc(', '.join(S.get('breakouts_needed_names') or [])) if bn else 'even all breakouts (others at median) fall short'}</div></div></div>")
-        pb = S.get("p_breakouts") or {}
-        hb = S.get("p_hurdle_given_breakouts") or {}
-        body.append("<h3>How many breakouts?</h3><table><thead><tr><th># breakouts</th><th class='n'>Probability</th><th class='n'>P(basket ≥15%) given that</th></tr></thead><tbody>"
+                    f"<div class='card kpi'><div class='l'>Multibaggers needed for 15%</div><div class='v'>{bn if bn is not None else 'none suffice'}</div>"
+                    f"<div class='small mut'>{esc(', '.join(S.get('multibaggers_needed_names') or [])) if bn else 'even all multibaggers (others at median) fall short'}</div></div></div>")
+        pb = S.get("p_multibaggers") or {}
+        hb = S.get("p_hurdle_given_multibaggers") or {}
+        body.append("<h3>How many multibaggers?</h3><table><thead><tr><th># multibaggers</th><th class='n'>Probability</th><th class='n'>P(basket ≥15%) given that</th></tr></thead><tbody>"
                     + "".join(f"<tr><td>{k}</td><td class='n'>{pc(v, 1)}</td><td class='n'>{pc(hb.get(k), 0)}</td></tr>" for k, v in pb.items()) + "</tbody></table>")
     rows = []
     for n in sorted(S.get("names") or [], key=lambda n: n.get("rank") or 99):
@@ -981,43 +1028,53 @@ def build_optionality(D: dict) -> str:
         if not x:
             rows.append(f"<tr><td>—</td><td><a href='c/{n['ticker']}.html'>{esc(n['ticker'])}</a></td><td class='n'>{pc(n['weight'])}</td><td colspan='9' class='mut'>no outcomes.yaml yet</td></tr>")
             continue
-        ib = x["implied_breakout_p_for_hurdle"]
-        ie = x["implied_breakout_p_for_breakeven"]
+        ib = x["implied_multibagger_p_for_hurdle"]
+        ie = x["implied_multibagger_p_for_breakeven"]
         rows.append(f"<tr><td>{n['rank']}</td><td><a href='c/{n['ticker']}.html'>{esc(n['ticker'])}</a> <span class='mut small'>{esc(n.get('name'))}</span></td>"
                     f"<td class='n'>{pc(n['weight'])}</td><td class='n'>{nm(n['rank_score'], 0)}</td><td class='n'>{esc(x.get('evidence_score'))}</td><td>{esc(x.get('thesis_health'))}</td>"
-                    f"{td_ret(x['cagr_10y_eur'])}<td class='n'>{nm(x['breakout_payoff'], 1)}x @ {pc(x['breakout_probability'], 0)}</td>"
+                    f"{td_ret(x['cagr_10y_eur'])}<td class='n'>{'Multibagger' if x.get('has_multibagger', True) else 'Optimistic II'} {nm(x['multibagger_payoff'], 1)}x @ {pc(x['multibagger_probability'], 0)}</td>"
                     f"<td class='n'>{pc(ib, 0) if ib is not None else 'n/a'}</td><td class='n'>{pc(ie, 0) if ie is not None else 'n/a'}</td>"
-                    f"<td class='n'>{pc(x['p_loss_gt_50'], 0)}</td><td class='small mut'>{esc(x['as_of'])}</td></tr>")
-    body.append(f"<div class='card small' style='margin:12px 0'>{OPT_EXPLAIN}</div>")
-    _held = {r["ticker"]: r for r in D["rows"] if r.get("sleeve") == "optionality" and r.get("held")}
+                    f"<td class='n'>{pc(x['p_loss_gt_50'], 0)}</td>" + ("" if READER else f"<td class='small'>{_add_cell(x, n)}</td>")
+                    + f"<td class='small mut'>{esc(x['as_of'])}</td></tr>")
+    if S.get("asymmetry_order") and not READER:     # add-rule outcomes are your trading rules: never in the subscriber edition
+        body.append(f"<div class='card small' style='margin:12px 0'><b>Add rules (playbook §3)</b>: asymmetry order on the evidence lens "
+                    f"{esc(' > '.join(S['asymmetry_order']))}. No adds to <b>{esc(S['no_adds'])}</b> (lowest evidence multiple). "
+                    f"Add allowed now: <b>{esc(', '.join(S.get('add_candidates') or []) or 'none')}</b>.</div>")
+    body.append(f"<div class='card small' style='margin:12px 0'>{_opt_explain()}</div>")
+    _held = {r["ticker"]: r for r in D["rows"] if r.get("sleeve") == "speculative" and r.get("held")}
     body.append("<h2>How each name is tracking</h2>" + opt_table([_held[n["ticker"]] for n in sorted(S.get("names") or [], key=lambda n: n.get("rank") or 99) if n["ticker"] in _held]))
     body.append("<h2>Ranking</h2><div class='tw'><table class='sort'><thead><tr><th>#</th><th>Name</th><th class='n'>Weight</th><th class='n'>Score</th><th class='n'>Evidence</th><th>Thesis</th>"
-                "<th class='n'>10y prob-wtd</th><th class='n'>Breakout</th><th class='n'>Implied P(breakout) for 15%</th><th class='n'>… for break-even</th><th class='n'>P(−50%)</th><th>Run</th></tr></thead><tbody>"
-                + "".join(rows) + "</tbody></table></div><p class='small mut'>Implied P = the breakout probability (other branches rescaled) that today's price needs; "
-                "'n/a' = even a certain breakout does not deliver it. Run <code>uv run expanse outcomes TICKER</code> / <code>--sleeve</code>.</p>")
-    return page("Optionality", "".join(body), "optionality.html")
+                "<th class='n'>10y (evidence)</th><th class='n'>Top case</th><th class='n'>Right tail needed for 15%</th><th class='n'>… for break-even</th><th class='n'>P(−50%)</th>" + ("" if READER else "<th>Add test a/b/c</th>") + "<th>Run</th></tr></thead><tbody>"
+                + "".join(rows) + "</tbody></table></div><p class='small mut'>Implied P = the multibagger probability (other branches rescaled) that today's price needs; "
+                "'n/a' = even a certain multibagger does not deliver it. Run <code>uv run expanse outcomes TICKER</code> / <code>--sleeve</code>.</p>")
+    return page("Speculative", "".join(body), "speculative.html")
 
 
-OPT_EXPLAIN = ("<b>How to read an optionality name.</b> These companies are priced for markets they may create or win, so a 5-year DCF on "
-               "today's numbers mostly says \"too expensive\". They are judged instead on a <b>10-year outcome tree</b>: four futures "
-               "(<b>breakout</b>, <b>success</b>, <b>muddle</b>, <b>failure</b>), each with its own revenue, owner margin and exit multiple, and a probability. "
-               "Five measures matter: <b>(1) growth the price needs vs growth delivered</b>: the yearly revenue growth for 10 years that today's price "
-               "requires (at the success case's margin and multiple), next to what the company grows today; when delivery runs above the need, the "
-               "market is not asking for a miracle. <b>(2) Breakout odds</b>: the breakout probability the price needs, against ours. "
-               "<b>(3) Asymmetry</b>: what a breakout pays (multiple of today's price) against what failure loses. "
-               "<b>(4) Must-be-true progress</b>: how many of the conditions for success are already visible in reported numbers. "
-               "<b>(5) Thesis health</b> and its direction since the last run. The sleeve is judged as a basket: a few breakouts should carry it.")
+OPT_EXPLAIN = ("<b>How to read a speculative name.</b> These companies are priced for markets they may create or win, so a 5-year DCF on "
+               "today's numbers mostly says \"too expensive\". They are judged on the <b>speculative playbook</b> (frameworks/speculative_playbook.md): "
+               "five futures valued in 2036 (<b>severe bear</b>, <b>bear</b>, <b>base</b>, <b>optimistic</b>, <b>multibagger</b>; the multibagger label is used only "
+               "when it pays at least 3x), each with its own revenue, net margin after SBC, exit multiple, dilution and net cash. Three weightings of the same "
+               "scenarios: <b>evidence</b> (what the facts support; decides adds), <b>conviction</b> (your believer weights and up to 30x exits, each tied to a dated "
+               "milestone that reverts if missed; sizes the position) and the <b>reference</b> line 10/25/40/20/5 (sensitivity only). "
+               "Columns here: <b>growth the price needs</b> (2036 revenue growth per year from 2026 at the base case's economics, to break even / for 15%) "
+               "vs growth delivered; <b>odds</b>: our right-tail weight vs the weight the price needs to break even; <b>upside / downside</b>: the top case's payoff vs "
+               "the severe-bear loss; <b>proven</b>: must-be-true items already seen; <b>thesis</b> and its direction.")
+OPT_ADD_NOTE = " Adds need the add test: evidence multiple &gt; 1.0x, first on asymmetry, milestones met."
+
+
+def _opt_explain() -> str:
+    return OPT_EXPLAIN + ("" if READER else OPT_ADD_NOTE)
 
 
 def opt_lens_cells(x: dict | None) -> str:
-    """Optionality lens cells for one name (outcome-tree results)."""
+    """Speculative lens cells for one name (outcome-tree results)."""
     if not x:
-        return "<td colspan='7' class='mut'>no outcome tree yet</td>"
+        return "<td colspan='7' class='mut'>no scenario model yet</td>"
     z = x.get("lens") or {}
     gn, gh, gb = z.get("growth_now"), z.get("growth_needed_hurdle"), z.get("growth_needed_breakeven")
     cls = "g" if gn is not None and gh is not None and gn >= gh else ("w" if gn is not None and gb is not None and gn >= gb else "b")
-    ib, ie = x.get("implied_breakout_p_for_hurdle"), x.get("implied_breakout_p_for_breakeven")
-    bp = x.get("breakout_probability")
+    ib, ie = x.get("implied_multibagger_p_for_hurdle"), x.get("implied_multibagger_p_for_breakeven")
+    bp = x.get("multibagger_probability")
     oc = "g" if ie is not None and bp is not None and bp >= ie else "b"
     th, tp = x.get("thesis_health"), x.get("thesis_prev")
     order = {"broken": 0, "strained": 1, "watch": 2, "intact": 3}
@@ -1025,8 +1082,8 @@ def opt_lens_cells(x: dict | None) -> str:
     prog = z.get("progress")
     return (f"<td class='n {cls}' data-v='{gn or 0}' title='revenue growth delivered now (latest reported)'>{pc(gn, 0)}</td>"
             f"<td class='n' data-v='{gb or 0}' title='10-year revenue growth per year the price needs to break even / to return 15% a year'>{pc(gb, 0)} / {pc(gh, 0)}</td>"
-            f"<td class='n {oc}' data-v='{bp or 0}' title='our breakout probability vs the probability the price needs to break even'>{pc(bp, 0)} vs {pc(ie, 0) if ie is not None else 'n/a'}</td>"
-            f"<td class='n' data-v='{z.get('upside_x') or 0}' title='breakout value in year 10 as a multiple of the price today, and the loss in the failure case'>{nm(z.get('upside_x'), 1)}x / −{pc(z.get('downside_loss'), 0)}</td>"
+            f"<td class='n {oc}' data-v='{bp or 0}' title='our multibagger probability vs the probability the price needs to break even'>{pc(bp, 0)} vs {pc(ie, 0) if ie is not None else 'n/a'}</td>"
+            f"<td class='n' data-v='{z.get('upside_x') or 0}' title='multibagger value in year 10 as a multiple of the price today, and the loss in the failure case'>{nm(z.get('upside_x'), 1)}x / −{pc(z.get('downside_loss'), 0)}</td>"
             f"<td class='n' data-v='{prog or 0}' title='conditions for success already seen in reported numbers vs still to prove'>"
             + (f"{z.get('evidence_seen')}/{z.get('evidence_seen', 0) + z.get('evidence_must', 0)}" if prog is not None else "—") + "</td>"
             f"<td title='thesis health; arrow = change since the previous run'>{esc(th)}{arrow}</td>"
@@ -1035,10 +1092,10 @@ def opt_lens_cells(x: dict | None) -> str:
 
 OPT_HEAD = ("<th class='n' title='revenue growth delivered now'>Growth now</th>"
             "<th class='n' title='10-year revenue growth per year the price needs: to break even / for 15% a year'>Growth needed (0% / 15%)</th>"
-            "<th class='n' title='our breakout probability vs the probability the price needs to break even'>Breakout odds: ours vs needed</th>"
-            "<th class='n' title='breakout payoff (× the price today) / failure loss'>Upside / downside</th>"
+            "<th class='n' title='our multibagger probability vs the probability the price needs to break even'>Multibagger odds: ours vs needed</th>"
+            "<th class='n' title='multibagger payoff (× the price today) / failure loss'>Upside / downside</th>"
             "<th class='n' title='must-be-true conditions already seen'>Proven</th><th>Thesis</th>"
-            "<th class='n' title='probability-weighted 10-year return of the outcome tree (EUR). Usually low: it is the basket that should carry the sleeve'>Tree 10y</th>")
+            "<th class='n' title='probability-weighted 10-year return of the scenario model, evidence lens (EUR). Usually low: it is the basket that should carry the sleeve'>Tree 10y</th>")
 
 
 def opt_table(rows: list[dict]) -> str:
@@ -1046,7 +1103,81 @@ def opt_table(rows: list[dict]) -> str:
     body = "".join(f"<tr><td><b><a href='c/{esc(r['ticker'])}.html'>{esc(r['ticker'])}</a></b> <span class='small mut'>{esc(r.get('name'))}</span></td>"
                    f"<td class='n'>{pc(r.get('weight'))}</td>{opt_lens_cells(_ol(r['ticker']))}</tr>" for r in rows)
     return (f"<div class='tw'><table class='sort'><thead><tr><th>Name</th><th class='n'>Weight</th>{OPT_HEAD}</tr></thead><tbody>{body}</tbody></table></div>"
-            f"<details class='adv'><summary>How to read this table</summary><div class='small'>{OPT_EXPLAIN}</div></details>")
+            f"<details class='adv'><summary>How to read this table</summary><div class='small'>{_opt_explain()}</div></details>")
+
+
+SCEN_LABEL = {"failure": "Failure · it doesn't work", "muddle": "Muddle · survives, doesn't thrive",
+              "success": "Success · works as planned", "multibagger": "Multibagger · becomes the leader"}
+
+
+def playbook_tab(x: dict) -> str:
+    """Speculative playbook model (five scenarios, three lenses) - frameworks/speculative_playbook.md §8."""
+    from .playbook import LENSES, SCENARIOS
+    Lz, lab = x["lenses"], x["labels"]
+    def tr(name, fn, tip=""):
+        return f"<tr><td title='{esc(tip)}'>{name}</td>" + "".join(f"<td class='n'>{fn(Lz[l])}</td>" for l in LENSES) + "</tr>"
+    tail = lambda v: pc(v, 0) if v is not None else "&gt;100%"  # noqa: E731
+    lens_tbl = ("<div class='tw'><table><thead><tr><th></th><th class='n'>Evidence <span class='mut small'>(adds)</span></th>"
+                "<th class='n'>Conviction <span class='mut small'>(sizing)</span></th><th class='n'>Reference <span class='mut small'>10/25/40/20/5</span></th></tr></thead><tbody>"
+                + tr("Weights SB/B/Base/Opt/MB", lambda z: "/".join(f"{100 * z['weights'][k]:.0f}" for k in SCENARIOS))
+                + tr("<b>Expected multiple</b>", lambda z: f"<b>{nm(z['expected_multiple'], 2)}x</b>")
+                + tr("Annual return (10y)", lambda z: f"<span class='{ret_cls(z['annual_return'])}'>{pc(z['annual_return'])}</span>")
+                + tr("Median scenario", lambda z: f"{esc(lab[z['median']])} {nm(z['median_payoff'], 2)}x")
+                + tr("P(loss)", lambda z: pc(z["p_loss"], 0)) + tr("P(≥3x)", lambda z: pc(z["p_ge_3x"], 0))
+                + tr("P(≥15%/yr)", lambda z: pc(z["p_ge_15pct"], 0), "payoff ≥ ~4.05x")
+                + tr("Right tail (Opt+MB) weight", lambda z: pc(z["right_tail_weight"], 0))
+                + tr("Right tail the price needs: 1.0x / 2.0x / 15%", lambda z: f"{tail(z['right_tail_needed_1x'])} / {tail(z['right_tail_needed_2x'])} / {tail(z['right_tail_needed_15pct'])}",
+                     "combined optimistic + multibagger weight (mixes kept) for break-even, ~7%/yr and 15%/yr")
+                + "</tbody></table></div>")
+    rv = [r_ for z in Lz.values() for r_ in z.get("reverted") or []]
+    sc_rows = ""
+    for k in SCENARIOS:
+        o, oc = x["scenarios"]["evidence"][k], x["scenarios"]["conviction"][k]
+        sc_rows += (f"<tr><td><b>{esc(lab[k])}</b></td><td class='n'>{pc(o['probability'], 0)} / {pc(oc['probability'], 0)}</td>"
+                    f"<td class='n'>{nm(o['revenue_2031'], 0)}</td><td class='n'>{nm(o['revenue_2036'], 0)}</td><td class='n'>{pc(o['net_margin_2036'], 1)}</td>"
+                    f"<td class='n'>{nm(o['exit_multiple'], 0)}x" + (f" / {nm(oc['exit_multiple'], 0)}x" if abs(oc['exit_multiple'] - o['exit_multiple']) > 1e-9 else "") + "</td>"
+                    f"<td class='n'>+{pc(o['dilution'], 0)}</td><td class='n'>{nm(o['net_cash_2036'], 0)}</td><td class='n'>{nm(o['value_ps_2036'], 2)}</td>"
+                    f"<td class='n'><b>{nm(o['payoff'], 2)}x</b>" + (f" / {nm(oc['payoff'], 2)}x" if abs(oc['payoff'] - o['payoff']) > 1e-9 else "") + f"</td>{td_ret(o['annual_return'])}</tr>")
+        for sg in o.get("segments") or []:
+            sc_rows += (f"<tr class='small mut'><td>&nbsp;&nbsp;↳ {esc(sg['name'])}</td><td></td><td></td><td class='n'>{nm(sg['revenue_2036'], 0)}</td><td class='n'>{pc(sg['net_margin_2036'], 1)}</td>"
+                        f"<td class='n'>{nm(sg['exit_multiple'], 0)}x</td><td colspan='5' class='n'>value {nm(sg['value_2036'], 0)}</td></tr>")
+    sc_tbl = ("<div class='tw'><table class='small'><thead><tr><th>Scenario</th><th class='n'>P evid / conv</th><th class='n'>Rev 2031</th><th class='n'>Rev 2036</th>"
+              "<th class='n'>Net margin</th><th class='n'>Exit evid / conv</th><th class='n'>Dilution</th><th class='n'>Net cash 2036</th><th class='n'>Value/sh 2036</th>"
+              "<th class='n'>Payoff evid / conv</th><th class='n'>Annual</th></tr></thead><tbody>" + sc_rows + "</tbody></table></div>")
+    ir = x["implied_revenue_2036"]
+    need = " · ".join(f"{n_}: {nm(ir[k]['revenue_2036'], 0)} ({pc(ir[k]['cagr_from_2026'], 0)}/yr from 2026"
+                      + (f", {pc(ir[k]['cagr_from_2027'], 0)} from 2027E" if ir[k].get('cagr_from_2027') is not None else "") + ")"
+                      for k, n_ in (("breakeven", "break-even"), ("10pct", "10%/yr"), ("15pct", "15%/yr")) if ir[k]["revenue_2036"] is not None)
+    pl = "".join(f"<li>{esc(lab[k])}: 2036 equity {nm(z['equity_2036_evidence'], 0)} (evidence) / {nm(z['equity_2036_conviction'], 0)} (conviction) · "
+                 f"{nm(z['vs_largest_company_today'], 1) + 'x the largest company today' if z.get('vs_largest_company_today') is not None else 'largest company not set'}"
+                 + (f" · market share {pc(z['market_share_2036'], 0)}" if z.get('market_share_2036') is not None else "") + "</li>" for k, z in x["plausibility"].items())
+    ms = "".join(f"<li><b>{esc(mid)}</b> by {esc(m['by'])}: {esc(m['test'])} <span class='mut'>→ {esc(m.get('supports'))}</span> · "
+                 f"<span class='pill {'core' if m['status'] == 'met' else ('bad' if m['status'] == 'missed' else 'watch')}'>{esc(m['status'])}</span>{' (due)' if m['due'] else ''}</li>"
+                 for mid, m in x["milestones"].items())
+    a = x["add_test"]
+    yn = lambda v: "<span class='g'>pass</span>" if v else ("<span class='b'>fail</span>" if v is not None else "<span class='mut'>sleeve run</span>")  # noqa: E731
+    add = "" if READER else (f"<div class='card small'><b>Add test (fresh money)</b>: (a) evidence multiple &gt; 1.0x {yn(a['a_evidence_gt_1x'])} · "
+           f"(b) first on asymmetry {yn(a.get('b_first_on_asymmetry'))} · (c) milestones due met {yn(a['c_milestones_met'])}. "
+           "All three are needed for an add or an average-down.</div>")
+    g = x["graduation"]
+    ev_ = "".join(f"<details><summary><b>{esc(lab[k])}</b> — {esc(x['inputs']['scenarios'][k].get('description'))}</summary><ul>"
+                  + "".join(f"<li class='small'>{esc(e)}</li>" for e in x["inputs"]["scenarios"][k].get("evidence") or []) + "</ul></details>" for k in SCENARIOS)
+    return ("<h3>Speculative playbook model <span class='small mut'>five scenarios in 2036 · three lenses · frameworks/speculative_playbook.md</span></h3>"
+            + help_text("Same scenarios and inputs in every lens; only the weights (and, for conviction, the exit multiple of outcomes still growing ≥15% in 2036) differ. "
+                        "The <b>evidence</b> lens decides adds; the <b>conviction</b> lens sizes the position; the <b>reference</b> line is a sensitivity only. "
+                        "Every conviction setting above evidence is tied to a dated milestone and reverts if it is missed.")
+            + lens_tbl + ("<div class='flag'>" + esc("; ".join(rv)) + "</div>" if rv else "") + add + sc_tbl
+            + (f"<p class='small'><b>What the price needs</b> (base-case margin, multiple, dilution): {need}."
+               + (" <b>Break-even already needs more than the base case: the price is pricing success.</b>" if x.get("price_pricing_success") else "") + "</p>")
+            + (f"<h3>Plausibility</h3><ul class='small'>{pl}</ul>" if pl else "")
+            + (f"<h3>Milestones tied to conviction</h3><ul class='small'>{ms}</ul>" if ms else "")
+            + ("<h3>Falsification · next two quarters</h3><ul class='small'>" + "".join(f"<li>{esc(z)}</li>" for z in x["falsification"]) + "</ul>" if x["falsification"] else "")
+            + ("<h3>Thesis-break triggers (sell, not trim)</h3><ul class='small'>" + "".join(f"<li>{esc(z)}</li>" for z in x["thesis_breaks"]) + "</ul>" if x["thesis_breaks"] else "")
+            + f"<p class='small'>Graduation: owner FCF 4 quarters {'✓' if g['owner_fcf_4q'] else '✗'} · base central two reviews {'✓' if g['base_central_two_reviews'] else '✗'} · "
+            f"~3 years listed {'✓' if g['listed_3y'] else '✗'}</p>"
+            + "".join(f"<div class='flag'>{esc(f)}</div>" for f in x["flags"]) + f"<h3>Evidence</h3>{ev_}"
+            + ("<h3>External models (inputs only)</h3><ul class='small'>" + "".join(f"<li>{esc(z)}</li>" for z in x["external"]) + "</ul>" if x.get("external") else "")
+            + f"<p class='small mut'>Run {esc(x['as_of'])} · inputs companies/{esc(x['ticker'])}/speculative.yaml · the unified DCF is reference, not decision.</p>")
 
 
 def outcomes_tab(t: str) -> str | None:
@@ -1054,28 +1185,60 @@ def outcomes_tab(t: str) -> str | None:
     x = latest(t)
     if not x:
         return None
-    rows = "".join(f"<tr><td><b>{k}</b></td><td class='n'>{pc(o['probability'], 0)}</td><td class='n'>{nm(o['revenue_y10'], 0) if o['revenue_y10'] else '—'}</td>"
-                   f"<td class='n'>{pc((x['inputs']['outcomes'][k].get('margin_y10')), 0) if x['inputs']['outcomes'][k].get('margin_y10') is not None else '—'}</td>"
-                   f"<td class='n'>{nm(x['inputs']['outcomes'][k].get('exit_multiple'), 0) if x['inputs']['outcomes'][k].get('exit_multiple') is not None else '—'}</td>"
-                   f"<td class='n'>{nm(o['value_ps_y10'], 2)}</td><td class='n'>{nm(o['payoff'], 2)}x</td>{td_ret(o['cagr_10y_eur'])}</tr>" for k, o in x["outcomes"].items())
-    ev = "".join(f"<details><summary><b>{k}</b> — {esc(x['inputs']['outcomes'][k].get('description'))}</summary><ul>"
+    if x.get("model") == "playbook_v1":
+        try:            # add test (b) is a sleeve-level result
+            from .outcomes import sleeve as _sl
+            order = _sl().get("asymmetry_order") or []
+            if order:
+                x["add_test"]["b_first_on_asymmetry"] = order[0] == t
+        except Exception:  # noqa: BLE001
+            pass
+        return playbook_tab(x)
+    def _mg(k, o):
+        m = o.get("margin_y10", x["inputs"]["outcomes"][k].get("margin_y10"))
+        return pc(m, 0) if m is not None else "—"
+
+    def _mx(k, o):
+        m = o.get("exit_multiple", x["inputs"]["outcomes"][k].get("exit_multiple"))
+        return nm(m, 0) if m is not None else "—"
+    rows = ""
+    for k, o in x["outcomes"].items():
+        rows += (f"<tr><td><b>{SCEN_LABEL.get(k, k)}</b></td><td class='n'>{pc(o['probability'], 0)}</td><td class='n'>{nm(o['revenue_y10'], 0) if o['revenue_y10'] else '—'}</td>"
+                 f"<td class='n'>{_mg(k, o)}</td><td class='n'>{_mx(k, o)}</td>"
+                 f"<td class='n'>{nm(o['value_ps_y10'], 2)}</td><td class='n'>{nm(o['payoff'], 2)}x</td>{td_ret(o['cagr_10y_eur'])}</tr>")
+        for sg in o.get("segments") or []:
+            rows += (f"<tr class='small mut'><td>&nbsp;&nbsp;↳ {esc(sg.get('name'))}</td><td></td><td class='n'>{nm(sg['revenue_y10'], 0)}</td>"
+                     f"<td class='n'>{pc(sg['margin_y10'], 0)}</td><td class='n'>{nm(sg['exit_multiple'], 0)}</td><td class='n' colspan='3'>value {nm(sg['value_y10'], 0)}</td></tr>")
+        mb = o.get("margin_build")
+        if mb:
+            parts = " · ".join(f"{esc(c)} {pc(v.get('value') if isinstance(v, dict) else v, 0)}" for c, v in (mb.get("costs") or {}).items())
+            rows += (f"<tr class='small mut'><td colspan='8'>&nbsp;&nbsp;↳ margin build: {parts} · tax {pc(mb.get('tax_rate'), 0)}"
+                     + (f" · reinvestment {pc(mb.get('reinvestment_pct'), 0)}" if mb.get("reinvestment_pct") else "") + "</td></tr>")
+        if o.get("option_payoffs"):
+            rows += (f"<tr class='small mut'><td colspan='8'>&nbsp;&nbsp;↳ without options {nm(o['payoff_core'], 2)}x · if every option works "
+                     f"{nm(o['payoff_if_options_work'], 2)}x</td></tr>")
+    if x.get("options"):
+        rows += "".join(f"<tr><td colspan='8' class='small'><b>Option: {esc(op['name'])}</b> (P {pc(op['probability'], 0)}): adds "
+                        f"{nm(op['expected_payoff_contribution'], 2)}x to the expected payoff · {esc(op.get('description') or '')}</td></tr>" for op in x["options"])
+    ev = "".join(f"<details><summary><b>{SCEN_LABEL.get(k, k)}</b> — {esc(x['inputs']['outcomes'][k].get('description'))}</summary><ul>"
                  + "".join(f"<li class='small'>{esc(e)}</li>" for e in x["inputs"]["outcomes"][k].get("evidence") or []) + "</ul></details>" for k in OUTCOMES)
     sp = "".join(f"<li class='small'>{esc(z.get('signal'))} <span class='mut'>→ {esc(z.get('moves'))} · by {esc(z.get('by'))}</span></li>" for z in x["inputs"].get("signposts") or [])
-    ib, ie = x["implied_breakout_p_for_hurdle"], x["implied_breakout_p_for_breakeven"]
+    ib, ie = x["implied_multibagger_p_for_hurdle"], x["implied_multibagger_p_for_breakeven"]
     z = x.get("lens") or {}
     lens = ""
     if z:
-        lens = ("<h3>Optionality lens</h3><div class='tw'><table class='small'><thead><tr>" + OPT_HEAD + "</tr></thead><tbody><tr>"
+        lens = ("<h3>Speculative lens</h3><div class='tw'><table class='small'><thead><tr>" + OPT_HEAD + "</tr></thead><tbody><tr>"
                 + opt_lens_cells(x) + "</tr></tbody></table></div>"
                 f"<p class='small'>The price needs <b>{pc(z.get('growth_needed_breakeven'), 0)}</b> a year of revenue growth for 10 years to break even and "
                 f"<b>{pc(z.get('growth_needed_hurdle'), 0)}</b> for 15% a year (at the success case's {pc(z.get('success_margin_y10'), 0)} owner margin and "
                 f"{nm(z.get('success_multiple'), 0)}x exit). The company grows <b>{pc(z.get('growth_now'), 0)}</b> today; our success case assumes "
-                f"{pc(z.get('growth_success_case'), 0)} a year. A breakout pays {nm(z.get('upside_x'), 1)}x today's price; failure loses "
-                f"{pc(z.get('downside_loss'), 0)}.</p><details class='adv'><summary>How to read this</summary><div class='small'>{OPT_EXPLAIN}</div></details>")
+                f"{pc(z.get('growth_success_case'), 0)} a year. A multibagger pays {nm(z.get('upside_x'), 1)}x today's price; failure loses "
+                f"{pc(z.get('downside_loss'), 0)}.</p><details class='adv'><summary>How to read this</summary><div class='small'>{_opt_explain()}</div></details>")
     return (lens + "<div class='grid g4'>"
-            f"<div class='card kpi'><div class='l'>10y prob-weighted (EUR)</div><div class='v {ret_cls(x['cagr_10y_eur'])}'>{pc(x['cagr_10y_eur'])}</div><div class='small mut'>expected payoff {nm(x['expected_payoff'], 2)}x · median: {esc(x['median_outcome'])}</div></div>"
-            f"<div class='card kpi'><div class='l'>Breakout payoff</div><div class='v'>{nm(x['breakout_payoff'], 1)}x</div><div class='small mut'>at P {pc(x['breakout_probability'], 0)}</div></div>"
-            f"<div class='card kpi'><div class='l'>Price-implied P(breakout)</div><div class='v'>{pc(ib, 0) if ib is not None else 'n/a'}</div><div class='small mut'>for 15%/yr · break-even {pc(ie, 0) if ie is not None else 'n/a'}</div></div>"
+            f"<div class='card kpi'><div class='l'>10y prob-weighted (EUR)</div><div class='v {ret_cls(x['cagr_10y_eur'])}'>{pc(x['cagr_10y_eur'])}</div><div class='small mut'>expected payoff {nm(x['expected_payoff'], 2)}x · median: {esc(x['median_outcome'])}"
+            + (f" · without options {nm(x['expected_payoff_core'], 2)}x" if x.get('options') else "") + "</div></div>"
+            f"<div class='card kpi'><div class='l'>Multibagger payoff</div><div class='v'>{nm(x['multibagger_payoff'], 1)}x</div><div class='small mut'>at P {pc(x['multibagger_probability'], 0)}</div></div>"
+            f"<div class='card kpi'><div class='l'>Price-implied P(multibagger)</div><div class='v'>{pc(ib, 0) if ib is not None else 'n/a'}</div><div class='small mut'>for 15%/yr · break-even {pc(ie, 0) if ie is not None else 'n/a'}</div></div>"
             f"<div class='card kpi'><div class='l'>P(loss &gt; 50%)</div><div class='v'>{pc(x['p_loss_gt_50'], 0)}</div><div class='small mut'>P(any loss) {pc(x['p_loss'], 0)} · evidence {esc(x.get('evidence_score'))}/5 · thesis {esc(x.get('thesis_health'))}</div></div></div>"
             "<table style='margin-top:12px'><thead><tr><th>Outcome</th><th class='n'>P</th><th class='n'>Revenue y10</th><th class='n'>Margin y10</th><th class='n'>Multiple</th><th class='n'>Value/sh y10</th><th class='n'>Payoff</th><th class='n'>10y CAGR</th></tr></thead>"
             f"<tbody>{rows}</tbody></table>"
@@ -1114,7 +1277,7 @@ def build_holdings_editor(D: dict) -> str:
   <div style='display:flex;gap:6px;flex-wrap:wrap;margin-top:6px'>
    <input id='nT' placeholder='ticker (e.g. __EX_T2__)' list='wl' style='width:140px'><datalist id='wl'>{wl}</datalist>
    <input id='nW' type='number' step='0.1' placeholder='weight %' style='width:90px'>
-   <select id='nS'><option>satellite</option><option>core</option><option>optionality</option></select>
+   <select id='nS'><option>satellite</option><option>core</option><option>speculative</option></select>
    <input id='nN' placeholder='name (new names)' style='width:180px'><input id='nC' placeholder='country' style='width:120px'>
    <input id='nY' placeholder='Yahoo symbol if not US (e.g. __EX_Y__)' style='width:220px'>
    <input id='nP' type='number' step='any' placeholder='buy price' style='width:90px'>
@@ -1340,13 +1503,13 @@ def build_guide(D: dict) -> str:
     G = "".join(f"<dt>{esc(k)}</dt><dd>{esc(v)}</dd>" for k, v in GLOSSARY)
     rules = ("<ul class='small'><li>Act only at earnings or quarterly reviews, not on headlines.</li>"
              "<li>Switch only if the expected-return gap is ≥ 3 pts a year <b>and</b> a thesis-break monitor has hit.</li>"
-             "<li>Fund new ideas from the lowest-ranked plain satellites first, then near-core satellites, then core. Never from optionality unless its thesis broke.</li>"
-             "<li>Optionality: buy in steps (ideally after 30%+ drawdowns), no averaging down, no valuation trims, exit only on a thesis break.</li>"
+             "<li>Fund new ideas from the lowest-ranked plain satellites first, then near-core satellites, then core. Never from speculative unless its thesis broke.</li>"
+             "<li>Speculative: buy in steps (ideally after 30%+ drawdowns); adds only if the add test passes (evidence multiple &gt; 1.0x, first on asymmetry, milestones met); no valuation trims; exit only on a thesis break.</li>"
              "<li>Sizing references (guidance, not limits): core up to 7% initially (alert 10%, or 12% if Q ≥ 80); near-core satellite 7% (alert 9%); other satellites ~5% (alert 6%).</li>"
              "<li>Buttons never edit your Google sheets; every model change is a dated run, so nothing is overwritten.</li></ul>")
     body = ("<h1>Guide</h1><p class='lead'>What each button does, where to find it, and what the numbers mean. Buttons sit in the section they "
             "affect: prices on Portfolio, performance on Performance, sheets and calendar on Freshness, company jobs on each company page.</p>"
-            "<div class='card' style='margin:10px 0'><b>Your investing framework</b> — objectives, quality, valuation, optionality, portfolio construction, "
+            "<div class='card' style='margin:10px 0'><b>Your investing framework</b> — objectives, quality, valuation, speculative, portfolio construction, "
             "when to act, research and risk, in one reference: <a href='framework.html'><b>open the Investing framework →</b></a> "
             "<span class='small mut'>(rendered from frameworks/investing_framework.md)</span></div>"
             "<div class='toc small'><a href='#howto'>How to…</a><a href='#actions'>Every button</a><a href='#glossary'>What the numbers mean</a><a href='#rules'>Decision rules</a>"
@@ -1355,7 +1518,7 @@ def build_guide(D: dict) -> str:
             f"<h2 id='actions'>Every button</h2><div class='tw'><table><thead><tr><th>Button · where</th><th>What it does</th><th>When to use it</th><th>Time</th>"
             f"<th>What it writes · terminal equivalent</th></tr></thead><tbody>{A}</tbody></table></div>"
             f"<h2 id='glossary'>What the numbers mean</h2><dl class='gl'>{G}</dl><h2 id='rules'>Decision rules (short)</h2>{rules}"
-            "<p class='small'>Full detail: <a href='framework.html#5-optionality-a-different-way-to-judge-new-market-creators'>optionality</a> · "
+            "<p class='small'>Full detail: <a href='framework.html#5-speculative-a-different-way-to-judge-new-market-creators'>speculative</a> · "
             "<a href='framework.html#6-portfolio-construction'>portfolio construction</a> · <a href='framework.html#7-when-and-how-to-act'>when and how to act</a> · "
             "<a href='framework.html#appendix-a-open-points-for-user'>open points for you</a></p>")
     return page("Guide", body, "guide.html")
@@ -1451,7 +1614,7 @@ def build_stress(D: dict) -> str:
     if not p.exists():
         return page("Stress", "<h1>Portfolio stress</h1><div class='card'>Not computed yet: <code>uv run expanse pstress</code> (a few seconds).</div>", "stress.html")
     S = json.loads(p.read_text())
-    body = [f"<h1>Portfolio stress <span class='small mut'>computed {esc(S['date'])} · weights fixed · core + satellite (optionality uses its outcome tree)</span></h1>",
+    body = [f"<h1>Portfolio stress <span class='small mut'>computed {esc(S['date'])} · weights fixed · core + satellite (speculative uses its outcome tree)</span></h1>",
             "<p class='mut'>Each scenario reruns the unified models in memory (your structure + the scenario overrides); nothing is written. "
             "Value move = change in the weighted model value; 5y = your unified 5y return at today's price. These are sensitivities, not forecasts.</p>",
             action_bar([("stress",)], "Update"),
@@ -1498,7 +1661,7 @@ def triage_block() -> str:
             f"<th class='n'>Overlap</th><th>Why</th></tr></thead><tbody>{rows}</tbody></table></div>")
 
 
-SLEEVE_ORDER = {"core": 0, "satellite": 1, "optionality": 2}
+SLEEVE_ORDER = {"core": 0, "satellite": 1, "speculative": 2}
 
 
 def split_rows(rows: list[dict]) -> tuple[list[dict], list[dict], list[dict]]:
@@ -1511,6 +1674,27 @@ def section(title: str, n: int, inner: str, open_: bool = True, note: str = "") 
     """Collapsible section with a count: keeps long pages readable."""
     return (f"<details class='sec'{' open' if open_ else ''}><summary><b>{title}</b> <span class='pill'>{n}</span>"
             + (f" <span class='small mut'>{note}</span>" if note else "") + f"</summary>{inner}</details>")
+
+
+_SCREEN = None
+
+
+def _screen_cells(t: str) -> str:
+    global _SCREEN
+    if _SCREEN is None:
+        from .screen import latest
+        x = latest() or {}
+        _SCREEN = {r["ticker"]: r for r in x.get("rows") or []}
+    r = _SCREEN.get(t)
+    if not r:
+        return "<td class='mut small'>—</td><td></td><td></td>"
+    tri = r.get("triage") or "error"
+    cls = {"DD candidate": "core", "watch": "watch", "low priority": "satellite"}.get(tri, "")
+    short = tri.split(":")[0]
+    fl = "; ".join(r.get("flags") or [])
+    return (f"<td><span class='pill {cls}' title='{esc(tri + (" · " + fl if fl else ""))}'>{esc(short)}</span></td>"
+            f"<td class='n {ret_cls(r.get('return_proxy'))}' data-v='{r.get('return_proxy') or -9}'>{pc(r.get('return_proxy'))}</td>"
+            f"<td class='n'>{nm(r.get('screen_q'), 0)}</td>")
 
 
 def unresearched_table(rows: list[dict]) -> str:
@@ -1526,12 +1710,15 @@ def unresearched_table(rows: list[dict]) -> str:
         if not xs:
             continue
         body = "".join(f"<tr><td><b>{esc(r['ticker'])}</b></td><td>{esc(r.get('name'))}</td><td class='small'>{esc(r.get('sector'))}</td>"
-                       f"<td class='small'>{esc(r.get('country'))}</td><td class='small mut'>{esc(r.get('description'))}</td>"
+                       f"<td class='small'>{esc(r.get('country'))}</td>{_screen_cells(r['ticker'])}<td class='small mut'>{esc(r.get('description'))}</td>"
                        + ("" if READER else f"<td><button class='small' onclick=\"cp('/dd {esc(r['ticker'])}')\" title='copy the DD command for OpenCode'>/dd</button></td>")
                        + "</tr>" for r in xs)
         out.append(f"<h3>{g} <span class='small mut'>{len(xs)}</span></h3><div class='tw'><table class='sort small'><thead><tr><th>Ticker</th><th>Name</th>"
-                   f"<th>Sector</th><th>Country</th><th>What it does</th>{'' if READER else '<th></th>'}</tr></thead><tbody>{body}</tbody></table></div>")
-    return "".join(out) + ("" if READER else "<p class='small mut'>No research or model yet. Request a DD when you want one (copy the command with /dd). <span id='cpok'></span></p>")
+                   f"<th>Sector</th><th>Country</th>"
+                   f"<th title='quick screen triage (light pass, not a model)'>Screen</th><th class='n' title='5-year return proxy: owner-FCF yield + growth at a constant margin, multiple normalised to 20-25x, minus dilution'>Return proxy</th>"
+                   f"<th class='n' title='screen quality proxy from 6 measurable factors (not the 9-factor score)'>Screen Q</th><th>What it does</th>{'' if READER else '<th></th>'}</tr></thead><tbody>{body}</tbody></table></div>")
+    return "".join(out) + ("" if READER else "<p class='small mut'>No research or model yet. The <b>Screen</b> columns come from <code>uv run expanse screen</code> "
+                           "(annual statements from Yahoo Finance, SBC as a cost): a triage aid, not a model. Request a DD when you want one (copy the command with /dd). <span id='cpok'></span></p>")
 
 
 def build_watchlist(D: dict) -> str:
@@ -1585,7 +1772,7 @@ def build_quality(D: dict) -> str:
     parts = ["<h1>Quality matrix</h1>",
              help_text("Business quality only (not price): nine factors scored 1–5 with evidence; Q = weighted score 0–100 (avg 3.5 → 70, 4.0 → 80, 4.5 → 90). "
                        "Holdings are grouped by sleeve; watchlist names below. Click a column to sort.")]
-    for sl in ("core", "satellite", "optionality"):
+    for sl in ("core", "satellite", "speculative"):
         xs = [x for x in held if x[0].get("sleeve") == sl]
         if xs:
             avg = sum((x[0]["views"]["q"] or 0) * float(x[0].get("weight") or 0) for x in xs) / (sum(float(x[0].get("weight") or 0) for x in xs) or 1)
@@ -1769,7 +1956,7 @@ def build_dd(D: dict) -> str:
         ]),
         ("Decisions (agents)", [
             ("Rule on proposed changes", "Review the Decisions inbox for {T} and apply: <accept / reject per item>", "Turns accepted proposals into overrides and reruns."),
-            ("Fit memo for a watchlist name", "Write a fit memo for {T}: compare with the lowest-ranked holdings using quality, three-view returns, qualitative thesis, diversification and optionality; recommend size and funding source.", "Qualitative wrap-up of the Fit page."),
+            ("Fit memo for a watchlist name", "Write a fit memo for {T}: compare with the lowest-ranked holdings using quality, three-view returns, qualitative thesis, diversification and speculative; recommend size and funding source.", "Qualitative wrap-up of the Fit page."),
             ("Build an alternative portfolio", "Build portfolio/builds/<name>.yaml: {N}", "e.g. 'max CIO-view return with Q ≥ 78, ≤ 20% AI hardware'."),
             ("Stress the portfolio", "Stress the portfolio for: {N}", "Scenario e.g. 'AI capex pause 2027', 'USD −10%', 'LatAm crisis'."),
         ]),
@@ -1842,7 +2029,7 @@ def _stats_rows(s0: dict, s1: dict | None = None) -> str:
 def build_fit(D: dict) -> str:
     from .analytics import REGION_LABEL, fit_all
     body = ["<h1>Portfolio fit — watchlist names</h1><p class='mut'>What adding each watchlist name would do, at the suggested weight, "
-            "funded in the decision-rule order: plain satellites first (lowest-ranked first), then near-core satellites, then core (decision rules: never from optionality unless its thesis is broken; "
+            "funded in the decision-rule order: plain satellites first (lowest-ranked first), then near-core satellites, then core (decision rules: never from speculative unless its thesis is broken; "
             "a switch needs a ≥3-pt expected-return gap AND a thesis-break signal). Run any variant with "
             "<code>uv run expanse fit TICKER --weight 0.03 --fund TICKER</code>.</p>"]
     for f in fit_all():
@@ -1989,7 +2176,7 @@ def company_page(r: dict, out: Path) -> str:
     t = r["ticker"]
     cd = company_dir(t)
     u, e, v = r["u"], r["e"], r["views"]
-    opt = r.get("sleeve") == "optionality"
+    opt = r.get("sleeve") == "speculative"
     tabs = []
     TS = _thesis_summary(cd)
     q = quality_doc(t)
@@ -2011,16 +2198,16 @@ def company_page(r: dict, out: Path) -> str:
         src = "engine" if not u else (ms_ if ms_ in ("expanse", "broker") else "user")
         mlabel = {"user": "your model", "expanse": "Expanse-built model", "broker": "broker model", "engine": "Expanse engine"}[src]
         if opt and OT:
-            ie = OT["implied_breakout_p_for_breakeven"]
+            ie = OT["implied_multibagger_p_for_breakeven"]
             z = OT.get("lens") or {}
             gn, gb, gh = z.get("growth_now"), z.get("growth_needed_breakeven"), z.get("growth_needed_hurdle")
             cards += [_kv("Growth the price needs", f"{pc(gb, 0)} / {pc(gh, 0)}", "revenue per year for 10 years: to break even / for 15% a year"),
                       _kv("Growth delivered now", pc(gn, 0), "above the need = the market is not asking for a miracle",
                           "g" if gn is not None and gh is not None and gn >= gh else ("w" if gn is not None and gb is not None and gn >= gb else "b")),
-                      _kv("Breakout odds: ours vs needed", f"{pc(OT['breakout_probability'], 0)} vs {pc(ie, 0) if ie is not None else 'n/a'}",
+                      _kv("Multibagger odds: ours vs needed", f"{pc(OT['multibagger_probability'], 0)} vs {pc(ie, 0) if ie is not None else 'n/a'}",
                           "our probability vs what the price needs to break even"),
-                      _kv("Upside / downside", f"{nm(z.get('upside_x'), 1)}x / −{pc(z.get('downside_loss'), 0)}", "breakout payoff vs failure loss (10 years)"),
-                      _kv("Outcome tree, 10y/yr", pc(OT["cagr_10y_eur"]), "probability-weighted, EUR (the basket carries the sleeve)", ret_cls(OT["cagr_10y_eur"]))]
+                      _kv("Upside / downside", f"{nm(z.get('upside_x'), 1)}x / −{pc(z.get('downside_loss'), 0)}", "multibagger payoff vs failure loss (10 years)"),
+                      _kv("Scenario model, 10y/yr", pc(OT["cagr_10y_eur"]), "probability-weighted, EUR (the basket carries the sleeve)", ret_cls(OT["cagr_10y_eur"]))]
         else:
             cards += [_kv(f"Expected return · {mlabel}", pc(v.get("user5") if v.get("user5") is not None else v.get("eng5")), f"per year over 5 years, EUR · {hurdle_note}", ret_cls(v.get("user5"))),
                       _kv("With CIO proposals", pc(cio5) if cio5 is not None else "= yours", "if you accept all proposed changes" if cio5 is not None else "no changes proposed", ret_cls(cio5) if cio5 is not None else ""),
@@ -2031,14 +2218,15 @@ def company_page(r: dict, out: Path) -> str:
         if r["held"]:
             sg = r.get("sleeve_sug") or {}
             ref = (sg.get("size_ref") or {}).get("initial_max")
-            cards.append(_kv("Position", pc(r.get("weight")), ("no size reference (optionality: your call)" if opt else f"sizing reference {pc(ref, 1)} initial") + (f" · <span class='w'>{esc(r.get('size_flag'))}</span>" if r.get("size_flag") else "")))
+            cards.append(_kv("Position", pc(r.get("weight")), ("no size reference (speculative: your call)" if opt else f"sizing reference {pc(ref, 1)} initial") + (f" · <span class='w'>{esc(r.get('size_flag'))}</span>" if r.get("size_flag") else "")))
         O.append(f"<div class='kv'>{''.join(cards)}</div>")
         if not READER:
             O.append(price_chart_block(t, r, v, u))
         O.append(stats_grid(t, r, v, u, e, q, OT))
         if opt:
-            O.append(help_text("Optionality name: judged on its outcome tree (10-year breakout / success / muddle / failure), not on the DCF. "
-                               "Rules: buy in steps, no averaging down, no valuation trims, exit only on a thesis break."))
+            O.append(help_text("Speculative name: judged on the speculative playbook (five 2036 scenarios, evidence / conviction / reference "
+                               "weights), not on the DCF. Rules: buy in steps; " + ("" if READER else "adds only if the add test passes; ")
+                               + "no valuation trims; exit only on a thesis break."))
         else:
             O.append(help_text({"user": "Your model = your Google-sheet DCF updated to today's facts (price, shares, debt, cash, actual 2026 base); your judgement inputs are kept. The ranking uses this number.",
                                 "expanse": "You have no sheet tab for this name, so Expanse built the model in your structure (30-year growth × margin or serial). The ranking uses this number.",
@@ -2123,8 +2311,8 @@ def company_page(r: dict, out: Path) -> str:
     V = []
     if opt:
         ot = outcomes_tab(t)
-        V.append("<h2>Outcome tree (decision model)</h2>" + help_text("Four ways the next 10 years could go, each with its own revenue, margin, exit multiple and probability. "
-                 "'Payoff' = value per share in year 10 ÷ today's price.") + (ot or "<div class='card'>No outcome tree yet.</div>"))
+        V.append("<h2>Scenario model (decision model)</h2>" + help_text("Five ways the next ten years could go, valued in 2036, each with its own revenue, margin, exit multiple, dilution and "
+                 "cash, weighted three ways (evidence, conviction, reference). 'Payoff' = value per share in 2036 ÷ today's price.") + (ot or "<div class='card'>No scenario model yet.</div>"))
     if u:
         m = u["market"]
         w = u["weighted"]["central"]
@@ -2265,7 +2453,7 @@ def company_page(r: dict, out: Path) -> str:
             (out / "c" / "runs").mkdir(parents=True, exist_ok=True)
             (out / "c" / "runs" / name).write_text(page(f"{t} {rd.name}", f"<div class='md'>{md_to_html((rd / 'report.md').read_text())}</div>", "", 2))
             xl = rd / "model.xlsx"
-            kind = "outcome tree" if "_outcomes" in rd.name else ("your model (unified)" if "_unified" in rd.name else "engine")
+            kind = "outcome tree" if ("_outcomes" in rd.name or "_speculative" in rd.name) else ("your model (unified)" if "_unified" in rd.name else "engine")
             F.append(f"<tr><td>{esc(rd.name)}</td><td class='small'>{kind}</td><td><a href='runs/{name}'>report</a></td><td>{xlsx_link(xl, out, t, rd.name) if xl.exists() else ''}</td></tr>")
     if F:
         if not READER:
@@ -2339,7 +2527,7 @@ def stats_grid(t, r, v, u, e, q, OT) -> str:
                ("CIO view · 5y", pc(cio5) if cio5 is not None else "= yours"), ("Engine · 5y", pc(v.get("eng5"))),
                ("Engine · long-run", pc(eng.get("irr_long_run_eur"))), ("P(5y > 15%)", pc(v.get("p15"), 0))]
     if OT:
-        returns = [("Outcome tree · 10y", pc(OT.get("cagr_10y_eur"))), ("Breakout payoff", f"{nm(OT.get('breakout_payoff'), 1)}x"),
+        returns = [("Outcome tree · 10y", pc(OT.get("cagr_10y_eur"))), ("Multibagger payoff", f"{nm(OT.get('multibagger_payoff'), 1)}x"),
                    ("P(loss > 50%)", pc(OT.get("p_loss_gt_50"), 0))] + returns
     valuation = [("Value / share", f"{nm(v.get('value'), 2)} {esc(v.get('ccy') or '')}"), ("Upside to value", pc(v.get("upside"), 0, True)),
                  ("Buy below (15%)", nm(bz.get("price_for_15pct"), 2)), ("Buy below (12%)", nm(bz.get("price_for_12pct"), 2)),
@@ -2429,7 +2617,7 @@ def _next_period() -> str:
 def actions_menu(r: dict) -> str:
     t = r["ticker"]
     j = lambda a, extra="": f"act('{a}',{{ticker:'{t}'{extra}}})"  # noqa: E731
-    opt = r.get("sleeve") == "optionality"
+    opt = r.get("sleeve") == "speculative"
     note = f",note:document.getElementById('note_{t}').value"
 
     def item(a, js, lab=None):
@@ -2512,7 +2700,7 @@ def build(open_browser: bool = False) -> Path:
     (out / "assets" / "search.js").write_text(display(search_js(D)))
     (out / "index.html").write_text(build_index(D))
     (out / "watchlist.html").write_text(build_watchlist(D))
-    (out / "optionality.html").write_text(build_optionality(D))
+    (out / "speculative.html").write_text(build_speculative(D))
     (out / "guide.html").write_text(build_guide(D))
     (out / "framework.html").write_text(build_framework(D))
     try:

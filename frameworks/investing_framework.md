@@ -1,6 +1,6 @@
 # Expanse Navigator — Investing Framework
 
-*The investing framework as the system applies it, in one readable reference (starter-kit edition). Adapt it to your own rules.*
+*your investing framework as the system applies it, in one readable reference. Version 2026-12-14 (Optionality sleeve renamed Speculative and breakout renamed Multibagger, 2026-12-14; broker model, returns block, speculative lens).*
 
 > **What this document is.** A plain-language summary of every rule, method and threshold the system uses.
 > It does not replace the detailed rule files: each section names its source (e.g. `profile.yaml`,
@@ -11,7 +11,7 @@
 2. [How decisions are weighted](#2-how-decisions-are-weighted)
 3. [Business quality: the 9-factor framework](#3-business-quality-the-9-factor-framework)
 4. [Valuation: three views of the same company](#4-valuation-three-views-of-the-same-company)
-5. [Optionality: a different way to judge new-market creators](#5-optionality-a-different-way-to-judge-new-market-creators)
+5. [Speculative sleeve: a different way to judge new-market creators](#5-speculative-sleeve-a-different-way-to-judge-new-market-creators)
 6. [Portfolio construction](#6-portfolio-construction)
 7. [When and how to act](#7-when-and-how-to-act)
 8. [Research process and evidence standards](#8-research-process-and-evidence-standards)
@@ -45,13 +45,13 @@
 *Source: `profile.yaml` (decision_weighting, rule types), `AGENTS.md`.*
 
 - **Primary:** the **quality framework** (§3) and the **DCF framework** (§4). They decide.
-- **Supporting:** the **optionality-sleeve rules** (§5) and the **portfolio guidance** (§6–7). They shape how the
+- **Supporting:** the **speculative-sleeve rules** (§5) and the **portfolio guidance** (§6–7). They shape how the
   primary judgements become positions.
 - **Three types of rule:**
 
 | Type | Meaning | Examples |
 |---|---|---|
-| **hard** | The system blocks or rejects the action | no averaging down / no valuation trims in optionality; one risk = one modelling channel; evidence required for every quality score |
+| **hard** | The system blocks or rejects the action | speculative adds only through the add test / no valuation trims in speculative; one risk = one modelling channel; evidence required for every quality score |
 | **guidance** | Flagged; can be overridden with a written reason | sizing references, same-driver overlap, act only at earnings |
 | **report** | Measured and shown, never limited | AI-hardware, Nordic, US, Mag-7, geography, country and currency exposure |
 
@@ -180,36 +180,67 @@ weighted, value per share, upside, 5-year, 10-year and long-run return per year,
 **One risk, one channel.** Every named risk is applied in exactly one place: growth, margin, exit multiple, discount
 rate or probability. Applying it twice is rejected.
 
-## 5. Optionality: a different way to judge new-market creators
-*Source: `profile.yaml` (sleeves.optionality), `src/expanse/outcomes.py`, your rulings 2026-12-07/08.*
+## 5. Speculative sleeve: a different way to judge new-market creators
+*Source: `profile.yaml` (sleeves.speculative), `src/expanse/outcomes.py`, your rulings 2026-12-07/08.*
 
-- **Who:** companies whose value depends on a possible breakout into a new market. The list is your and is never auto-assigned.
-- **Decision model: the outcome tree.** Four 10-year outcomes (**breakout, success, muddle, failure**), each with its
+- **Who:** companies whose value depends on a possible multibagger outcome in a new market. The list is your and is never auto-assigned.
+- **Decision model: the outcome tree.** Four 10-year outcomes (**multibagger, success, muddle, failure**), each with its
   own revenue, margin, exit multiple, dilution, net cash and probability, and each backed by evidence. Outputs:
   - **probability-weighted 10-year return** (EUR);
-  - **breakout payoff:** a multiple of today's price;
+  - **multibagger payoff:** a multiple of today's price;
   - **P(loss > 50%)**;
-  - **the breakout probability the price needs** for 15% a year, and for break-even.
-- **Optionality lens** (2026-12-10), shown instead of the DCF columns in the holdings table, on the dashboard, the
-  Optionality page and each company page:
+  - **the multibagger probability the price needs** for 15% a year, and for break-even.
+- **Speculative lens** (2026-12-10), shown instead of the DCF columns in the holdings table, on the dashboard, the
+  Speculative page and each company page:
   1. **growth the price needs vs growth delivered:** the 10-year revenue growth per year that today's price requires to
      break even and to return 15% a year (at the success case's margin, multiple and dilution), next to the latest
      reported growth. Delivery above the need means the market is not asking for a miracle;
-  2. **breakout odds, ours vs needed** (to break even);
-  3. **asymmetry:** breakout payoff (× today's price) vs the failure loss;
+  2. **multibagger odds, ours vs needed** (to break even);
+  3. **asymmetry:** multibagger payoff (× today's price) vs the failure loss;
   4. **must-be-true progress:** conditions already seen in reported numbers vs still to prove;
   5. **thesis health** and its direction since the last run.
   These do not reward momentum: a rising price raises the growth the price needs.
-- **Judged as a basket:** the sleeve's return, P(basket ≥ 15%), P(basket loses > 50%), and how many breakouts it needs.
+- **The four futures, in plain words:** Failure ("it doesn't work", most of it is lost), Muddle ("survives, doesn't
+  thrive"), Success ("works as planned") and **Multibagger** ("becomes the leader and the stock multiplies"). The
+  Multibagger label always carries its payoff (e.g. "Multibagger 3.2x").
+- **Probabilities come from the evidence** (You 2026-12-14). The multibagger starts at 10–15%. It may carry more
+  weight when the trend and potential support it (growth accelerating, must-be-true items turning into seen items,
+  thesis health improving). Anything outside 10–15% needs a written `multibagger_probability_justification`, and so
+  does anything above 30%.
+- **Richer branches (2026-12-14, optional):** `segments` (business lines with their own margin and multiple, e.g. a
+  cyclical rental line next to a durable owned-infrastructure line), `margin_build` (costs as a share of revenue, tax
+  and reinvestment, building the owner margin, e.g. compute cost for a model developer) and `options` (independent
+  add-ons such as a new test awaiting a clinical readout, shown with and without). The four-branch maths is unchanged.
+- **Judged as a basket:** the sleeve's return, P(basket ≥ 15%), P(basket loses > 50%), and how many multibaggers it needs.
 - **Ranking within the sleeve:** evidence strength 40%, thesis health 30%, payoff 30%. The DCF is shown for reference only.
+- **Playbook model (2026-12-14, `frameworks/speculative_playbook.md`, engine `src/expanse/playbook.py`).** When a name has
+  `companies/<T>/speculative.yaml` it is valued on **five scenarios in 2036** (severe bear, bear, base, optimistic,
+  multibagger; "Multibagger" only if it pays ≥ 3x) under **three lenses** with the same inputs:
+  - **evidence** (decision lens for adds): name-specific weights that **start near the reference 10/25/40/20/5**, each
+    deviation justified in one sentence; optimistic / multibagger exits up to 22x;
+  - **conviction** (sizing): your believer weights, **default 10/15/30/30/15**, exits up to 30x only for outcomes still
+    growing ≥ 15% in 2036; every setting above the evidence one is tied to a dated milestone and **reverts if the milestone
+    is missed**;
+  - **reference** 10/25/40/20/5 (sensitivity only).
+  Mandatory outputs: 2031 checkpoints, price-implied 2036 revenue (break-even / 10% / 15%), the right-tail weight the price
+  needs for 1.0x / 2.0x / 15%, plausibility (2036 value vs the largest company today, market share, revenue per unit),
+  falsification tests for the next two quarters and 2–4 thesis-break triggers. The four-branch tree above stays for names
+  without a playbook file.
+- **Membership** (all five): market-creation thesis; evidence (≥ 30% growth at scale, NRR ≥ 115% or volume ≥ 25%, or a
+  passed milestone); an outcome range a DCF cannot bound; exceptional leadership or platform; survivability to the next
+  two milestones. **One sleeve per holding.** **Graduation** to the standard DCF: owner FCF positive four quarters, base
+  case central two reviews running, about three years listed.
 - **Hard rules** (they protect the right tail):
-  - buy in steps, ideally after 30%+ drawdowns;
-  - **no averaging down**;
-  - **no valuation trims**;
+  - buy in steps (two or three tranches), ideally after 30%+ drawdowns;
+  - **adds (fresh money) only if the add test passes:** (a) evidence expected multiple > 1.0x, (b) first on asymmetry in
+    the sleeve, (c) milestones due so far met; never to the name with the lowest evidence expected multiple;
+  - **averaging down is not automatic:** only when the thesis and milestones are intact and the add test passes
+    (changed from "no averaging down", You 2026-12-14);
+  - **no valuation trims** (review, not trim, if a name grows above the largest core weights);
   - **exit only on a thesis break**;
   - **never a funding source** unless the thesis has broken.
-- **Sizing: a soft mental model, never flagged.** Optionality names are normally smaller than core and satellite
-  names, with deliberate exceptions for high growth, high optionality and exceptional or visionary teams (e.g. EXMP, ANT).
+- **Sizing:** soft sleeve target ~10% (may run above while names prove themselves; then new money is selective); entries
+  typically 1–2% per name, staged; no per-name cap; size follows the conviction lens. Never flagged.
 - **Reporting:** the sleeve is reported **separately** from the core + satellite return; a blended figure is shown for information only.
 
 ## 6. Portfolio construction
@@ -221,7 +252,7 @@ rate or probability. Applying it twice is rejected.
 | **Core** | Q ≥ 75, durability ≥ 3.5, balance sheet ≥ 4, no factor below 2.5, confidence not low |
 | **Satellite** | not core, Q ≥ 55, proven business model |
 | **Near-core satellite** | Q ≥ 70 with high growth (5-year revenue CAGR ≥ 15%) or optionality evidence |
-| **Optionality** | your list (§5) |
+| **Speculative** | your list (§5) |
 
 The system **suggests**, but **your label wins**. A mismatch is shown as "rule suggests …" so it is visible, not enforced.
 
@@ -231,7 +262,7 @@ The system **suggests**, but **your label wins**. A mismatch is shown as "rule s
 | Core | up to 7% | yes, when it proves itself on earnings, market expectations, outlook and optionality | 10% (Q < 80) or 12% (Q ≥ 80) |
 | Near-core satellite | up to 7% | yes, more carefully | 9% |
 | Other satellite | about 5% | — | 6%; first in line as a funding source |
-| Optionality | soft mental model | deliberate exceptions | none |
+| Speculative | soft mental model | deliberate exceptions | none |
 
 There is **no global position maximum**. A position below 1% is flagged as too small to matter. An alert prompts a
 review at the next earnings or quarterly review, never an automatic trim. Next-euro money can go to a name until its
@@ -239,9 +270,9 @@ alert level.
 
 ### 6.3 Ranking and capital flows
 - **Forced ranking, no ties:** score = **your model's 5-year return (in points) + 0.1 × (Q − 80)**. Ties are broken by
-  P(>15%), then quality, then ticker. Optionality is ranked separately (§5).
+  P(>15%), then quality, then ticker. Speculative is ranked separately (§5).
 - **Next euro:** the highest-ranked names that clear the 15% hurdle, have an intact thesis, and are below their sizing alert.
-- **Funding order:** plain satellites first (lowest-ranked first), then near-core satellites, then core. **Never optionality.**
+- **Funding order:** plain satellites first (lowest-ranked first), then near-core satellites, then core. **Never speculative.**
 - **Cash is deployable.** The system names the next-euro recipient. If nothing clears the hurdle it says so, and cash is not forced into weak ideas.
 - **Same-driver overlap:** avoid two names on the same economic driver unless it is marked as deliberate.
 
@@ -278,7 +309,7 @@ and chained across them, so trades don't distort it.
 - **Change log, five categories:** new facts · price moves · modelling corrections · changed assumptions · unchanged assumptions.
 - **Decision journal:** every decision is recorded with the probabilities stated at the time.
 - **Rebalancing:** **no calendar rebalance.** Money moves only at earnings and quarterly reviews, through the next-euro
-  and funding-order rules. A sizing alert prompts a review, never an automatic trim, and optionality is never trimmed on valuation.
+  and funding-order rules. A sizing alert prompts a review, never an automatic trim, and speculative is never trimmed on valuation.
 
 ## 8. Research process and evidence standards
 *Source: `AGENTS.md`, `.opencode/command/dd.md`, `frameworks/analysis_template.md`.*
@@ -310,7 +341,7 @@ and chained across them, so trades don't distort it.
 
 ## 9. Risk management
 - **Permanent loss over volatility:** downside is judged through the bear and failure branches, P(loss > 50%) for
-  optionality names, the strict DCF floor, and the balance-sheet factor.
+  speculative names, the strict DCF floor, and the balance-sheet factor.
 - **Holdability:** sizing references and a diversified spread of risk drivers matter more than fixed caps.
 - **Portfolio stress tests** (in-memory, never written into models): AI capex pause, USD −10%, recession with
   de-rating, a LatAm shock, rates +1 point. Each shows the value move by sleeve and by name.
@@ -331,9 +362,9 @@ and chained across them, so trades don't distort it.
 | Buy below (15%) | the price at which the 5-year return equals 15% |
 | Q | quality score 0–100 from the 9 factors |
 | Confidence | how far the model can be trusted (data, distance of value in time, unobservable drivers) |
-| Sleeve | core / satellite / optionality; the system suggests, your label wins |
+| Sleeve | core / satellite / speculative; the system suggests, your label wins |
 | Near core | satellite close to core; 7% initial reference |
-| Outcome tree | the decision model for optionality names: 4 outcomes over 10 years |
+| Outcome tree | the decision model for speculative names: 4 outcomes over 10 years |
 | Proposal / Contrast / Override | recommended change awaiting you / evidence measured but not proposed / applied fix with a ruling |
 | Thesis-break test (monitor) | a pre-written falsification test with support and break lines and a due date |
 | Snapshot vs drifted weight | weights you last entered vs what prices did to them since |
@@ -352,6 +383,6 @@ and chained across them, so trades don't distort it.
 | Calibration evidence | `frameworks/calibration.md` |
 | Analysis report template | `frameworks/analysis_template.md` |
 | Agent rules, research discipline, decision rules | `AGENTS.md` |
-| Optionality outcome tree | `src/expanse/outcomes.py`, `companies/<T>/outcomes.yaml` |
+| Speculative outcome tree | `src/expanse/outcomes.py`, `companies/<T>/outcomes.yaml` |
 | Thesis-break test statuses | `src/expanse/monitor_spec.py`, `companies/<T>/monitors.yaml` |
 | Holdings, snapshots, journal | `portfolio/holdings.yaml`, `portfolio/history/`, `portfolio/journal.md` |

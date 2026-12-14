@@ -6,7 +6,7 @@ ticker: TICKER
 name: Company name
 as_of: 2026-01-01
 reporting_currency: USD
-sleeve: core              # core | satellite | optionality | watchlist
+sleeve: core              # core | satellite | speculative | watchlist
 variant: standard         # standard | embedded_lending | serial_acquirer | heico_type | retail_rollout | broker_lender | holdco_nav | private_preipo
 sbc_treatment: cash       # cash (SBC stays expensed) | dilution (add back SBC + dilute shares)
 

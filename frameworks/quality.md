@@ -147,18 +147,18 @@ warehouse dependence instead of net debt/EBITDA.
 
 ---
 
-## Optionality-sleeve names
+## Speculative-sleeve names
 Score them on the same 9 factors. Low scores are expected and they are **not** a reason to exit. These
 names are ranked separately, on their **outcome tree** (decision model since 2026-12-07; `src/expanse/outcomes.py`,
 `companies/<T>/outcomes.yaml`), not on the DCF:
 
 ```
-Optionality ranking score (0–100) = 40 × evidence_score/5 + 30 × thesis_health + 30 × payoff
-  evidence_score: 1–5, how much of the breakout path is already visible in reported numbers (outcomes.yaml)
+Speculative ranking score (0–100) = 40 × evidence_score/5 + 30 × thesis_health + 30 × payoff
+  evidence_score: 1–5, how much of the multibagger path is already visible in reported numbers (outcomes.yaml)
   thesis_health:  intact 1.0 · watch 0.6 · strained 0.3 · broken 0  (from the thesis-break tests)
   payoff:         clip((prob-weighted 10y EUR CAGR + 5%) / 30%, 0, 1)
 ```
-The older formula (CAGR incl. breakout + 5 × evidence + 3 × thesis health) is retired; it is still used only as a
+The older formula (CAGR incl. multibagger + 5 × evidence + 3 × thesis health) is retired; it is still used only as a
 fallback for a name that has no outcome tree yet.
 
 ## Reruns

@@ -20,6 +20,27 @@ from .io import company_dir
 ITEM_RX = re.compile(r"\b(ITEM|Item)\s+(\d{1,2}[A-C]?)\.\s+([A-Z][A-Za-z ,'’&\-]{3,90})")
 KEY_ITEMS = {"1": "Business", "1A": "Risk Factors", "7": "MD&A", "7A": "Market risk", "8": "Financial statements",
              "2": "MD&A (10-Q)", "1C": "Cybersecurity", "3": "Legal / market risk", "4": "Controls"}
+# 20-F (foreign private issuers): Item 3 key info / risks, 4 business, 5 operating & financial review (= MD&A),
+# 6 directors / compensation, 7 shareholders / related parties, 11 market risk, 18 financial statements
+KEY_ITEMS_20F = {"3", "4", "4A", "5", "6", "7", "8", "11", "15", "18"}
+# topics an analyst always needs (heading-based TOC for long documents without Items: annual reports, 6-K exhibits,
+# interim reports, shareholder letters)
+TOPICS = [
+    ("Results / MD&A", r"management.?s discussion|operating and financial review|results of operations|financial review|overview of (the )?(quarter|year)"),
+    ("Segments", r"segment (information|results|performance)|reportable segments|by segment"),
+    ("Guidance / outlook", r"\b(guidance|outlook)\b"),
+    ("Liquidity, debt, capital", r"liquidity and capital resources|capital resources|borrowings|corporate (debt|borrowings)|capital ratio|regulatory capital|basel"),
+    ("Credit quality", r"credit quality|non-?performing|npl|allowance for (expected )?credit loss|cost of risk|delinquen"),
+    ("Share count, buybacks, SBC", r"share (capital|repurchase)|repurchase program|normal course issuer bid|share-based compensation|stock-based compensation|diluted"),
+    ("Income statement", r"(consolidated |condensed )?(statements? of (income|operations|profit or loss)|income statements?)"),
+    ("Balance sheet", r"(consolidated |condensed )?(statements? of financial position|balance sheets?)"),
+    ("Cash flow", r"(consolidated |condensed )?statements? of cash flows?"),
+    ("Related parties", r"related part(y|ies)"),
+    ("Risk factors", r"risk factors"),
+    ("Tax", r"income tax(es)? expense|effective tax rate"),
+    ("Litigation / contingencies", r"contingenc|legal proceedings|litigation"),
+    ("Holdings / NAV / plan value", r"plan value|net asset value|intrinsic value|sum of the parts|distributable earnings"),
+]
 
 
 def reflow(text: str) -> str:
@@ -36,8 +57,9 @@ def reflow(text: str) -> str:
 
 
 def reflow_dir(src: Path) -> list[str]:
+    """Reflow every extracted text file (filings, fetched exhibits, annual reports). Idempotent."""
     done = []
-    for p in sorted(src.glob("sec_*.txt")):
+    for p in sorted(src.glob("*.txt")):
         s = p.read_text(errors="ignore")
         r = reflow(s)
         if r != s:
@@ -64,6 +86,27 @@ def sections(path: Path) -> list[dict]:
         if h["item"] not in best or h["span"] > best[h["item"]]["span"]:
             best[h["item"]] = h
     return sorted(best.values(), key=lambda h: h["line"])
+
+
+def _topic_toc(path: Path, per_topic: int = 3) -> list[tuple[str, list[int]]]:
+    """Heading-like lines (short, no final period) matching each topic -> first line numbers. Works on any document."""
+    lines = path.read_text(errors="ignore").splitlines()
+    out = []
+    for name, pat in TOPICS:
+        rx = re.compile(pat, re.I)
+        hits = []
+        for i, ln in enumerate(lines):
+            x = ln.strip()
+            heading = 3 < len(x) <= 110 and not x.endswith((".", ",", ";")) and rx.search(x)
+            lead = 3 < len(x) <= 260 and rx.match(x)          # reports that run the heading into the first sentence
+            if heading or lead:
+                if not hits or i + 1 - hits[-1] > 40:          # skip clustered repeats (TOC blocks)
+                    hits.append(i + 1)
+                if len(hits) >= per_topic:
+                    break
+        if hits:
+            out.append((name, hits))
+    return out
 
 
 def _notes(path: Path) -> list[tuple[str, int]]:
@@ -129,7 +172,8 @@ def pack(t: str) -> Path:
     for p in sorted(src.glob("sec_*.txt")):
         secs = sections(p)
         size = p.stat().st_size // 1000
-        keep = [s for s in secs if s["item"] in KEY_ITEMS and s["span"] > 20]
+        keys = KEY_ITEMS_20F if "20-F" in p.name else KEY_ITEMS
+        keep = [s for s in secs if s["item"] in keys and s["span"] > 20]
         L.append(f"**{p.name}** ({size} KB)" + (": " + ", ".join(f"Item {s['item']} {s['title'][:30]} → L{s['line']} ({s['span']} lines)"
                                                          for s in keep) if keep else ""))
         notes = _notes(p)
@@ -140,7 +184,16 @@ def pack(t: str) -> Path:
     others = [p for p in sorted(src.glob("*.txt")) if not p.name.startswith("sec_")]
     if others:
         L += ["## Other extracted docs (transcripts, releases, your notes = checklist only)", ""]
-        L += [f"- {p.name} ({p.stat().st_size // 1000} KB)" for p in others]
+        L += [f"- {p.name} ({p.stat().st_size // 1000} KB, {sum(1 for _ in p.open(errors='ignore'))} lines)" for p in others]
+        L.append("")
+    # topic map for every long document (the expensive part of research is finding the right pages)
+    longdocs = [p for p in sorted(src.glob("*.txt")) if p.stat().st_size > 40_000]
+    if longdocs:
+        L += ["## Topic map (heading lines per topic; read ~150 lines from each pointer)", ""]
+        for p in longdocs:
+            toc = _topic_toc(p)
+            if toc:
+                L.append(f"**{p.name}**: " + " · ".join(f"{n} L{', L'.join(map(str, hs))}" for n, hs in toc))
         L.append("")
     # quick pointers to decision-relevant passages
     pats = [r"guidance|outlook|expect(s|ed)? (full[- ]year|fiscal)", r"backlog|remaining performance obligations",

@@ -1048,7 +1048,7 @@ def run_unified(t: str, mc: bool = True) -> dict:
 
 def results_json(t: str, R: dict) -> dict:
     from .io import load_assumptions, load_quality
-    from .quality import optionality_score, quality_score, ranking_score
+    from .quality import speculative_score, quality_score, ranking_score
 
     u, main = R["u"], R["main"]
     try:
@@ -1074,10 +1074,10 @@ def results_json(t: str, R: dict) -> dict:
     central = R["weighted"]["cagr_5y_eur"]
     rank, opt = None, None
     if q is not None:
-        if sleeve == "optionality" and q.optionality:
-            opt = q.optionality.model_dump()
-            rank = optionality_score(central, q.optionality.evidence_strength, q.optionality.thesis_health)
-        elif sleeve != "optionality":
+        if sleeve == "speculative" and q.speculative:
+            opt = q.speculative.model_dump()
+            rank = speculative_score(central, q.speculative.evidence_strength, q.speculative.thesis_health)
+        elif sleeve != "speculative":
             rank = ranking_score(central, Q)
     sc = R["scenarios"]
     case = lambda s: {k: v for k, v in s.items() if k != "per_model"}  # noqa: E731
@@ -1099,7 +1099,7 @@ def results_json(t: str, R: dict) -> dict:
                                   "cagr_5y_eur": central, "irr_long_run_eur": R["irr_long_run_eur"]},
                       "cio_view": R.get("cio_view")},
         "cio_view": R.get("cio_view"),
-        "contrast": R["contrast"], "bridge": R["bridge"], "quality_score": Q, "ranking_score": rank, "optionality": opt,
+        "contrast": R["contrast"], "bridge": R["bridge"], "quality_score": Q, "ranking_score": rank, "speculative": opt,
         "buyzone": R["buyzone"],
     }
 

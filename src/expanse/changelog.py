@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 
 import yaml
+from .legacy import upgrade as _legacy_upgrade
 
 STRUCTURAL = ("variant", "sbc_treatment", "exit.metric")
 
@@ -95,7 +96,7 @@ def diff_unified(old_dir: Path, new_dir: Path) -> dict:
             cats["new_facts"].append(item)
         else:  # your sheet edits and overrides are judgement changes
             cats["changed_assumptions"].append(item)
-    ro, rn = json.loads((old_dir / "results.json").read_text()), json.loads((new_dir / "results.json").read_text())
+    ro, rn = _legacy_upgrade(json.loads((old_dir / "results.json").read_text())), _legacy_upgrade(json.loads((new_dir / "results.json").read_text()))
     out = {"central_5y_eur": [ro["weighted"]["central"]["cagr_5y_eur"], rn["weighted"]["central"]["cagr_5y_eur"]],
            "p_gt_15_5y": [ro["monte_carlo"].get("p_gt_hurdle_5y"), rn["monte_carlo"].get("p_gt_hurdle_5y")],
            "quality": [ro.get("quality_score"), rn.get("quality_score")],

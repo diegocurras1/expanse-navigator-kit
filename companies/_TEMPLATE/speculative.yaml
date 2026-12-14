@@ -1,0 +1,82 @@
+# Speculative sleeve, playbook model (frameworks/speculative_playbook.md; engine src/expanse/playbook.py).
+# Five scenarios valued in 2036. Every number carries source/date/type or sits in the scenario's evidence list.
+# equity_2036 = revenue_2036 x net_margin_2036 (after SBC and all economic compute / R&D) x exit_multiple + net_cash_2036
+# value/share = equity_2036 / (fully diluted shares x (1 + dilution)) ; payoff = value/share / price
+# Run: uv run expanse outcomes TICKER   (playbook model when this file exists; --tree for the old four-branch outcomes.yaml)
+ticker: TICKER
+as_of: 'YYYY-MM-DD'
+price_currency: USD
+fx_drift_vs_eur: 0.0
+evidence_score: 3               # 1-5, how much of the right tail is already visible in reported numbers
+thesis_health: intact           # intact | watch | strained | broken
+growth_now: null                # latest reported revenue growth (comparable to a multi-year rate: TTM or FY, not one quarter y/y)
+start:
+  price:   {value: null, source: "expanse price", date: null, type: reported}
+  shares_fully_diluted: {value: null, source: "basic + options + RSUs + converts as converted + known issuance after the last report", date: null, type: calc}
+  revenue_2026: {value: null, source: "reported + Q4E, labelled", date: null, type: adjusted}
+  revenue_2027_consensus: {value: null, source: "consensus (source, date)", date: null, type: consensus}
+  net_cash: {value: 0, source: "", date: null, type: reported}       # default for scenarios without net_cash_2036
+  reporting_to_price: {value: 1.0, source: "", date: null, type: calc}
+  units_today: null             # optional, for revenue per unit/customer (plausibility)
+plausibility:
+  largest_company_value_today: {value: null, source: "largest listed company market value (source, date)", date: null, type: reported}
+  market_2036: {value: null, source: "credible 2036 market size (source)", date: null, type: assumption}
+plausibility_justification: null          # required if an optimistic / multibagger 2036 value exceeds the largest company today
+weights:
+  evidence:    {severe_bear: 0.10, bear: 0.25, base: 0.40, optimistic: 0.20, multibagger: 0.05}   # start at the reference; name-specific
+  evidence_justification: {}               # one sentence per scenario whose weight moves more than 2.5 pts from the reference
+  conviction:  {severe_bear: 0.10, bear: 0.15, base: 0.30, optimistic: 0.30, multibagger: 0.15}   # your believer weights (default)
+  conviction_milestones: {optimistic: [M1], multibagger: [M2]}   # every conviction weight above evidence must name its milestones
+scenarios:
+  severe_bear:
+    description: "Thesis fails: commoditised, displaced, or funding crisis with heavy dilution"
+    revenue_2031: null
+    revenue_2036: null
+    net_margin_2036: null       # or margin_build: {costs: {compute: , opex: , sbc: }, tax_rate: , reinvestment_pct: }
+    exit_multiple: 12
+    dilution: 0.40              # cumulative further dilution to 2036 (SBC + raises), higher in the bear cases
+    net_cash_2036: null
+    evidence: []
+  bear:
+    description: "Survives as one of several players; growth and margins disappoint"
+    revenue_2031: null
+    revenue_2036: null
+    net_margin_2036: null
+    exit_multiple: 16
+    dilution: 0.25
+    evidence: []
+  base:
+    description: "Credible leader; consensus near term, growth fading to single digits by 2036"
+    revenue_2031: null
+    revenue_2036: null
+    net_margin_2036: null
+    exit_multiple: 20
+    dilution: 0.15
+    evidence: ["Must be true: ", "Seen: "]
+  optimistic:
+    description: "Clear category leader; strong margins"
+    revenue_2031: null
+    revenue_2036: null
+    net_margin_2036: null
+    exit_multiple: {evidence: 22, conviction: 30, milestones: [M1]}   # conviction 30x only if growth_2036 >= 15%
+    growth_2036: null
+    dilution: 0.12
+    evidence: ["Must be true: ", "Seen: "]
+  multibagger:
+    description: "Captures a new, very large profit pool (label used only if the payoff is >= 3x)"
+    revenue_2031: null
+    revenue_2036: null
+    net_margin_2036: null
+    exit_multiple: {evidence: 22, conviction: 30, milestones: [M2]}
+    growth_2036: null
+    dilution: 0.10
+    evidence: ["Must be true: ", "Seen: "]
+    # segments: [{name: , revenue_2036: , net_margin_2036: , exit_multiple: }]   # model separately any segment with different economics
+milestones:                     # dated, observable, tied to a conviction setting; status pending | met | missed (missed -> reverts)
+  - {id: M1, by: 'YYYY-MM-DD', test: "", supports: "optimistic weight and 30x exit", status: pending}
+  - {id: M2, by: 'YYYY-MM-DD', test: "", supports: "multibagger weight", status: pending}
+falsification: []               # next two reported quarters: result that would cut the base case
+thesis_breaks: []               # 2-4 conditions under which the position is sold (not trimmed)
+graduation: {owner_fcf_positive_quarters: 0, listed_since: null}
+external: []                    # other models as inputs only, with the input that explains any gap
+changelog: []

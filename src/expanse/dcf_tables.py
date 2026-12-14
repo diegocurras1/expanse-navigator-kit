@@ -155,7 +155,7 @@ def engine_returns(t: str) -> dict | None:
     import json as _j
     from .io import company_dir
     runs = sorted(p for p in glob.glob(str(company_dir(t) / "runs" / "*" / "results.json"))
-                  if "_unified" not in p and "_outcomes" not in p)
+                  if "_unified" not in p and "_outcomes" not in p and "_speculative" not in p)
     if not runs:
         return None
     R = _j.loads(Path(runs[-1]).read_text())

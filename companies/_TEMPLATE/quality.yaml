@@ -13,4 +13,4 @@ factors:
   capital_allocation: {score: 3, evidence: [{text: "", type: reported, source: ""}], why_not_higher: "", why_not_lower: ""}
   governance:         {score: 3, evidence: [{text: "", type: reported, source: ""}], why_not_higher: "", why_not_lower: ""}
   balance_sheet:      {score: 3, evidence: [{text: "", type: reported, source: ""}], why_not_higher: "", why_not_lower: ""}
-# optionality: {evidence_strength: 0.5, thesis_health: 1.0, rationale: ""}   # optionality sleeve only
+# speculative: {evidence_strength: 0.5, thesis_health: 1.0, rationale: ""}   # speculative sleeve only

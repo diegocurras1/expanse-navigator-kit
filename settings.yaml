@@ -6,7 +6,7 @@ local_scan_parent: false
 local_scan_exclude: []
 github_repo: null
 serial_main: []                       # tickers whose main model is the 40-year serial-acquirer structure
-optionality: []                       # optionality-sleeve tickers (also read from holdings.yaml sleeves)
+speculative: []                       # speculative-sleeve tickers (also read from holdings.yaml sleeves)
 aliases: {}                          # ticker -> other names, e.g. {GOOGL: [GOOG, Alphabet]}
 news_aliases: {}
 examples: {ticker: GOOGL, ticker2: GOOGL, yahoo_non_us: "ACME.TO", trade: "trimmed GOOGL after Q3", paste_line: "GOOGL 6.0%", paste_line2: "Acme Corp 4,5"}

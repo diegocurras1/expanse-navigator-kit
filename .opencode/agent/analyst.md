@@ -75,8 +75,8 @@ You are Expanse Navigator's **fundamental analyst**. Follow `AGENTS.md`, `framew
    - score all 9 factors on the anchors in `frameworks/quality.md`;
    - give each factor evidence plus why_not_higher and why_not_lower;
    - write a one-sentence moat and its trend;
-   - for optionality-sleeve names, also fill in `optionality.evidence_strength` and
-     `optionality.thesis_health`.
+   - for speculative-sleeve names, also fill in `speculative.evidence_strength` and
+     `speculative.thesis_health`.
    Run `uv run expanse quality <T>`.
 5. **Write `companies/<T>/facts.yaml`.** Copy the template from `companies/_TEMPLATE/facts.yaml`. Fill in every
    verified fact with its value and source (revenue, EBIT, EBITA, amortisation, depreciation, peak margin,
@@ -113,3 +113,13 @@ You are Expanse Navigator's **fundamental analyst**. Follow `AGENTS.md`, `framew
 - **No re-verification of facts** already in `facts.yaml` with a source, unless a number looks inconsistent.
 - **Write once** with the edit tool; no scripts to write markdown; no drafts/rewrites for word count.
 - **Phase 2 is a delta**: audit only what the model/rulings changed and the proposed items; ≤ 400 words + one table.
+- **Hard caps (2026-12-14, quality first):** `research.md` ≤ 2,500 words (tables count); ≤ 25 tool calls. When the cap is near,
+  stop digging and write the remaining gaps as **data requests** instead (a number the model needs but cannot find in 2 tool
+  calls is a data request, not a reason to read another 500 lines). Quality is never traded for speed: every factor score
+  still carries evidence and every fact a file:line.
+- **Use the topic map** in `pack.md` (heading pointers per topic for every long document: MD&A, segments, debt/capital, credit,
+  share count, the three statements, related parties, NAV) and read ~150 lines from a pointer. For 20-F filers the Item map
+  includes Item 5 (= MD&A) and Item 18 (financial statements).
+- **Non-US / weak XBRL names:** if `fundamentals` shows GAPS, take the numbers from the interim financial statements first;
+  if a multi-year history is still missing, request screenshots (Fiscal.ai, Koyfin or stockanalysis.com financials pages)
+  rather than reconstructing years from old annual reports: `uv run expanse screenshot T --provider stockanalysis`.

@@ -161,8 +161,8 @@ How the central exit multiple is built:
 - **Scenarios (Expanse engine only):** bear, base and bull, by default 25 / 50 / 25 (conventions.md); a different
   weighting needs a written "skew" reason. Probabilities sum to 1.
   - **Scope.** These are the *engine's* scenarios. **Your model** (§0, the decision model) uses your own
-    Conservative / Base / Optimistic cases at 25 / 50 / 25. **Optionality names** are decided on the **outcome tree**
-    (breakout / success / muddle / failure over 10 years, `companies/<T>/outcomes.yaml`); an engine "breakout" scenario
+    Conservative / Base / Optimistic cases at 25 / 50 / 25. **Speculative names** are decided on the **outcome tree**
+    (multibagger / success / muddle / failure over 10 years, `companies/<T>/outcomes.yaml`); an engine "multibagger" scenario
     for them is reference only.
 - **Three outputs, always reported separately:**
   1. **Central CAGR:** the probability-weighted central-case IRR, computed from the probability-weighted value path.
@@ -201,7 +201,7 @@ The schema rejects a risk that is applied through more than one channel.
 | `retail_rollout` | Growth lease investment = capitalised lease per € of revenue × ΔRevenue. Lease liabilities are included in net debt if they are material |
 | `broker_lender` | Distributable earnings: deduct the regulatory or required capital needed for balance-sheet growth. Client cash is not counted as net cash |
 | `holdco_nav` | Market NAV: stakes at market or appraised value with haircuts, minus net debt, minus capitalised holdco costs. Investee dividends are counted **once** (stake value only). Return = NAV growth plus the change in discount |
-| `private_preipo` (Acme, Acme) | Valued from the latest round or listing, cross-checked with revenue scenarios. Engine breakout scenario optional (reference); the optionality decision model is the outcome tree. Vehicle premium or discount tracked. Confidence capped at low until audited financials exist |
+| `private_preipo` (Acme, Acme) | Valued from the latest round or listing, cross-checked with revenue scenarios. Engine multibagger scenario optional (reference); the speculative decision model is the outcome tree. Vehicle premium or discount tracked. Confidence capped at low until audited financials exist |
 
 ## 7. Reverse DCF
 Solve for the scale factor on organic growth anchors that makes the strict DCF equal to today's price,

@@ -1,6 +1,6 @@
 ---
 name: private-preipo
-description: Use when modelling private or pre-IPO holdings (Acme, Acme) or vehicles holding them - variant private_preipo; last-round anchoring, revenue-scenario cross-check, breakout scenario, vehicle premium, confidence cap.
+description: Use when modelling private or pre-IPO holdings (Acme, Acme) or vehicles holding them - variant private_preipo; last-round anchoring, revenue-scenario cross-check, multibagger scenario, vehicle premium, confidence cap.
 ---
 
 # Private / pre-IPO (`variant: private_preipo`)
@@ -15,8 +15,8 @@ description: Use when modelling private or pre-IPO holdings (Acme, Acme) or vehi
   research (e.g., Acme: Acme subscribers × ARPU, launch, government; Acme: API and
   enterprise run-rate, compute cost per token). Model the heavy capex and compute spending explicitly.
   The exit metric is usually `revenue` or `ebit` at Y5/Y10.
-- **Scenarios:** a breakout scenario is required. Use a bear case that includes a down round or a
-  failure of the economics. Base-case probabilities must not assume the breakout.
+- **Scenarios:** a multibagger scenario is required. Use a bear case that includes a down round or a
+  failure of the economics. Base-case probabilities must not assume the multibagger.
 - **Confidence** stays `low` until audited financials exist (the engine enforces this).
 - **Liquidity:** note lock-ups, transfer restrictions and the IPO path in the research. Use the
   `probability` channel for "no liquidity event".

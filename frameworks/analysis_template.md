@@ -28,7 +28,7 @@ guidance and our thesis thresholds. Sources: filings and the shareholder letter.
 ## 4. Optionality (probability-weighted, evidence-based)
 Classify each option as **embedded** (commercially proven), **emerging** (visible, not yet
 monetised) or **speculative**. Only embedded options may enter the base case. A possible new market
-goes into the **breakout** scenario (about 10%).
+goes into the **multibagger** scenario (about 10%).
 
 ## 5. Capital allocation and management
 Track record of reinvestment returns, M&A, buybacks vs SBC, incentives, succession.
@@ -41,7 +41,7 @@ observable facts that would prove the thesis wrong.
 Reverse DCF: what the current price assumes for growth and margins. Is that plausible?
 
 ## 8. Scenarios and the adversarial debate
-- Bear / base / bull (and breakout if relevant), each with a probability and key drivers at Y5, Y10 and Y15.
+- Bear / base / bull (and multibagger if relevant), each with a probability and key drivers at Y5, Y10 and Y15.
 - **Bull vs bear debate.** The red team writes the bear side independently. The CIO rules on each point.
 
 ## 9. DCF outputs
@@ -51,7 +51,7 @@ Reverse DCF: what the current price assumes for growth and margins. Is that plau
 
 ## 10. Quality score and ranking score
 The nine factor scores with evidence, and the one-sentence moat. Ranking score, or the optionality
-ranking score for optionality names.
+ranking score for speculative names.
 
 ## 11. Portfolio fit and action
 - Overlaps (same risk driver), sleeve, exposures (AI hardware, Nordic, US, Mag-7, geography).

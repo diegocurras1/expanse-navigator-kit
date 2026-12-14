@@ -39,9 +39,9 @@ them. Deviate only with a written reason in `assumptions.yaml`.
 - Bull and bear should sit at **similar distances** from the base. The engine flags a downside-skewed
   structure, where probability × downside clearly exceeds probability × upside, unless it is explained.
 - The base scenario has no overrides.
-- **Breakout** (~5–10%) is optional in the *engine* for any company that could create a new market. For the
-  optionality sleeve the decision model is the **outcome tree** (`outcomes.yaml`), which has
-  its own breakout branch; the engine's breakout scenario there is reference only.
+- **Multibagger** (~5–10%) is optional in the *engine* for any company that could create a new market. For the
+  speculative sleeve the decision model is the **outcome tree** (`outcomes.yaml`), which has
+  its own multibagger branch; the engine's multibagger scenario there is reference only.
 - The bear narrative must match its inputs. Penalising each risk once is not the same as
   modelling a bear case that is too mild.
 

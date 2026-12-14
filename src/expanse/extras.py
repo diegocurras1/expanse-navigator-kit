@@ -12,6 +12,7 @@ from pathlib import Path
 import yaml
 
 from .io import company_dir, root
+from .legacy import upgrade as _legacy_upgrade
 
 
 def _holdings() -> dict:
@@ -92,7 +93,7 @@ def _runs(t: str) -> list[Path]:
 
 
 def _kind(p: Path) -> str:
-    return "outcomes" if "_outcomes" in p.name else ("unified" if "_unified" in p.name else "engine")
+    return "outcomes" if ("_outcomes" in p.name or "_speculative" in p.name) else ("unified" if "_unified" in p.name else "engine")
 
 
 def _headline(res: dict, kind: str) -> dict:
@@ -116,8 +117,8 @@ def what_changed(since_days: int = 21, threshold_pts: float = 1.0) -> list[dict]
             ks = [p for p in runs if _kind(p) == kind]
             if not ks or ks[-1].name[:10] < cutoff:
                 continue
-            new = _headline(json.loads((ks[-1] / "results.json").read_text()), kind)
-            old = _headline(json.loads((ks[-2] / "results.json").read_text()), kind) if len(ks) > 1 else None
+            new = _headline(_legacy_upgrade(json.loads((ks[-1] / "results.json").read_text())), kind)
+            old = _headline(_legacy_upgrade(json.loads((ks[-2] / "results.json").read_text())), kind) if len(ks) > 1 else None
             d = (new["ret"] - old["ret"]) * 100 if old and new["ret"] is not None and old["ret"] is not None else None
             pm = (new["price"] / old["price"] - 1) if old and new.get("price") and old.get("price") else None
             vm = (new["value"] / old["value"] - 1) if old and new.get("value") and old.get("value") else None
@@ -334,8 +335,8 @@ def stress(key: str) -> dict:
     for r in h["positions"]:
         t = r["ticker"]
         w = float(r["weight"])
-        if r.get("sleeve") == "optionality" or not (company_dir(t) / "unified.yaml").exists():
-            rows.append({"ticker": t, "weight": w, "sleeve": r.get("sleeve"), "skipped": "optionality / no unified model"})
+        if r.get("sleeve") == "speculative" or not (company_dir(t) / "unified.yaml").exists():
+            rows.append({"ticker": t, "weight": w, "sleeve": r.get("sleeve"), "skipped": "speculative / no unified model"})
             continue
         if "fx" in sc:
             us = float((geo.get(t) or {}).get("north_america") or 0) * 0.95

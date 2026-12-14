@@ -2,8 +2,8 @@
 
 Every numeric input carries provenance (source, date, type). The schema enforces the framework's
 non-negotiables: SBC counted exactly once, acquisitions deducted when they drive growth, each
-risk modelled through exactly one channel, probabilities summing to 1, a breakout scenario for
-optionality / private names, and no capitalised peak margin without justification.
+risk modelled through exactly one channel, probabilities summing to 1, a multibagger scenario for
+speculative / private names, and no capitalised peak margin without justification.
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ Variant = Literal[
     "private_preipo",
 ]
 ExitMetric = Literal["ebit", "ebita", "ebitda", "nopat", "owner_fcf", "harvest_fcf", "revenue"]
-Sleeve = Literal["core", "satellite", "optionality", "watchlist"]
+Sleeve = Literal["core", "satellite", "speculative", "watchlist"]
 
 ANCHOR_YEARS = (1, 5, 10, 15)
 
@@ -332,7 +332,7 @@ class Assumptions(Strict):
     drivers: Optional[Drivers] = None          # not used by holdco_nav
     terminal: Optional[Terminal] = None        # not used by holdco_nav
     exit: Exit = Field(default_factory=Exit)
-    scenarios: dict[Literal["bear", "base", "bull", "breakout", "tail"], Scenario]
+    scenarios: dict[Literal["bear", "base", "bull", "multibagger", "tail"], Scenario]
     risks: list[Risk] = Field(default_factory=list)
     monte_carlo: MonteCarlo = Field(default_factory=MonteCarlo)
     confidence: Confidence
@@ -361,8 +361,8 @@ class Assumptions(Strict):
         for nm, sc in self.scenarios.items():
             if sc.tail_event is not None and not any(ra.channel == "probability" for ra in sc.risks_applied):
                 errs.append(f"scenario '{nm}' has a tail_event: apply its risk with channel 'probability' in risks_applied")
-        if (self.sleeve == "optionality" or self.variant == "private_preipo") and "breakout" not in self.scenarios:
-            errs.append("optionality / private names require an explicit 'breakout' scenario")
+        if (self.sleeve == "speculative" or self.variant == "private_preipo") and "multibagger" not in self.scenarios:
+            errs.append("speculative / private names require an explicit 'multibagger' scenario")
 
         # variant blocks
         need = {
@@ -474,8 +474,8 @@ class FactorScore(Strict):
         return v
 
 
-class OptionalityInputs(Strict):
-    evidence_strength: float                   # 0–1: how proven is the path to the breakout
+class SpeculativeInputs(Strict):
+    evidence_strength: float                   # 0–1: how proven is the path to the multibagger
     thesis_health: float                       # 0–1: status vs pre-written signals
     rationale: str
 
@@ -486,7 +486,7 @@ class Quality(Strict):
     moat_sentence: str
     moat_trend: Literal["widening", "stable", "narrowing"]
     factors: dict[str, FactorScore]
-    optionality: Optional[OptionalityInputs] = None
+    speculative: Optional[SpeculativeInputs] = None
 
     @model_validator(mode="after")
     def _all(self):

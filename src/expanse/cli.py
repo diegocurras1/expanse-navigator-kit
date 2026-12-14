@@ -14,7 +14,7 @@ from . import changelog as cl
 from . import data, portfolio
 from .excel import write_workbook
 from .io import company_dir, load_assumptions, load_quality, root
-from .quality import optionality_score, quality_score, ranking_score
+from .quality import speculative_score, quality_score, ranking_score
 from .report import pct, render
 from .reverse_dcf import reverse_dcf
 from .scenarios import run_valuation
@@ -52,10 +52,10 @@ def cmd_run(args):
     rank = None
     opt = None
     if q is not None:
-        if a.sleeve == "optionality":
-            if q.optionality:
-                opt = q.optionality.model_dump()
-                rank = optionality_score(central, q.optionality.evidence_strength, q.optionality.thesis_health)
+        if a.sleeve == "speculative":
+            if q.speculative:
+                opt = q.speculative.model_dump()
+                rank = speculative_score(central, q.speculative.evidence_strength, q.speculative.thesis_health)
         else:
             rank = ranking_score(central, Q)
     out = _run_dir(t)
@@ -69,7 +69,7 @@ def cmd_run(args):
     res = {"ticker": t, "as_of": str(a.as_of), "run_date": str(dt.date.today()), "variant": a.variant,
            "sleeve": a.sleeve, "scenarios": r.scenarios, "weighted": r.weighted, "monte_carlo": r.monte_carlo,
            "confidence": r.confidence, "market": r.market, "flags": r.flags, "variant_report": r.variant_report,
-           "reverse_dcf": rev, "quality_score": Q, "ranking_score": rank, "optionality": opt}
+           "reverse_dcf": rev, "quality_score": Q, "ranking_score": rank, "speculative": opt}
     try:
         from .automation import buyzone
         res["buyzone"] = buyzone(t)
@@ -131,7 +131,7 @@ def cmd_changelog(args):
     """Diff the last two runs of the same kind (unified vs unified; engine vs engine)."""
     allr = sorted(p for p in (company_dir(args.ticker) / "runs").iterdir() if p.is_dir() and (p / "results.json").exists())
     uni = [p for p in allr if (p / "unified.yaml").exists()]
-    eng = [p for p in allr if not (p / "unified.yaml").exists() and "_outcomes" not in p.name]
+    eng = [p for p in allr if not (p / "unified.yaml").exists() and "_outcomes" not in p.name and "_speculative" not in p.name]
     runs = uni if (args.engine is False and len(uni) >= 2) else eng
     if len(runs) < 2:
         sys.exit("need at least two runs of the same kind")
@@ -428,20 +428,49 @@ def cmd_outcomes(args):
         r = O.sleeve()
         if "expected_payoff" not in r:
             print("no outcome trees yet"); return
-        print(f"Optionality basket ({r['covered_weight']:.1%} of {r['total_weight']:.1%} modelled): prob-weighted 10y {r['cagr_10y_eur']:.1%}/yr, "
+        print(f"Speculative basket ({r['covered_weight']:.1%} of {r['total_weight']:.1%} modelled): prob-weighted 10y {r['cagr_10y_eur']:.1%}/yr, "
               f"P(basket >= 15%/yr) {r['p_basket_ge_hurdle']:.0%}, P(loss > 50%) {r['p_basket_loss_gt_50']:.0%}, "
-              f"breakouts needed {r['breakouts_needed']} {r.get('breakouts_needed_names') or ''}")
+              f"multibaggers needed {r['multibaggers_needed']} {r.get('multibaggers_needed_names') or ''}")
         for n in sorted([n for n in r["names"] if n.get("res")], key=lambda n: n["rank"]):
             x = n["res"]
-            print(f"  {n['rank']}. {n['ticker']:6} score {n['rank_score']:5.1f}  10y {x['cagr_10y_eur']:6.1%}  breakout {x['breakout_payoff']:5.1f}x @ {x['breakout_probability']:.0%}"
-                  f"  implied-for-15% {('%.0f%%' % (100 * x['implied_breakout_p_for_hurdle'])) if x['implied_breakout_p_for_hurdle'] is not None else 'n/a'}"
-                  f"  P(-50%) {x['p_loss_gt_50']:.0%}")
+            print(f"  {n['rank']}. {n['ticker']:6} score {n['rank_score']:5.1f}  10y {x['cagr_10y_eur']:6.1%}  {'multibagger' if x.get('has_multibagger', True) else 'top case (<3x)'} {x['multibagger_payoff']:5.1f}x @ {x['multibagger_probability']:.0%}"
+                  f"  implied-for-15% {('%.0f%%' % (100 * x['implied_multibagger_p_for_hurdle'])) if x['implied_multibagger_p_for_hurdle'] is not None else 'n/a'}"
+                  f"  P(-50%) {x['p_loss_gt_50']:.0%}" + (f"  add test a/b/c {'✓' if x['add_test']['a_evidence_gt_1x'] else '✗'}"
+                  f"{'✓' if x['add_test']['b_first_on_asymmetry'] else '✗'}{'✓' if x['add_test']['c_milestones_met'] else '✗'}" if x.get("add_test") else ""))
+        if r.get("asymmetry_order"):
+            print(f"  asymmetry order (evidence lens): {', '.join(r['asymmetry_order'])} · no adds to {r['no_adds']} · "
+                  f"add candidates: {', '.join(r['add_candidates']) or 'none'}")
         return
     for t in args.tickers:
-        r = O.run(company_dir(t).name, write=not args.dry)
-        print(O.report_md(r).split("## breakout")[0])
+        name = company_dir(t).name
+        if (company_dir(t) / "speculative.yaml").exists() and not getattr(args, "tree", False):
+            from . import playbook as PB
+            r = PB.run(name, write=not args.dry)
+            print(PB.report_md(r).split("## Plausibility")[0])
+        else:
+            r = O.run(name, write=not args.dry)
+            print(O.report_md(r).split("## multibagger")[0])
         if r.get("run_dir"):
             print(f"-> {r['run_dir']}")
+
+
+def cmd_screen(args):
+    from .screen import run
+    r = run(args.tickers or None)
+    from collections import Counter
+    c = Counter(x.get("triage", "error") for x in r["rows"])
+    print(f"screen: {len(r['rows'])} names -> research/screen/{r['date']}.md · " + ", ".join(f"{k} {v}" for k, v in c.items()))
+    for x in r["rows"][:15]:
+        rp = x.get("return_proxy")
+        print(f"  {x.get('triage', 'error'):14} {x['ticker']:8} return proxy {('%.1f%%' % (100 * rp)) if rp is not None else '  n/a'}  screen Q {x.get('screen_q')}")
+
+
+def cmd_export(args):
+    from .export import export
+    from pathlib import Path as _P
+    r = export(_P(args.out) if args.out else None, push=not args.no_push)
+    print(f"export: {r['rows']} rows, {r['names']} name files -> {r['out']}"
+          + (f" · pushed" if r.get("pushed") else (f" · not pushed ({r.get('note') or r.get('push_error') or 'push off'})")))
 
 
 def cmd_fit(args):
@@ -531,13 +560,13 @@ def cmd_rank(args):
               f"{pct(r.get('long_run_eur'))} | {cio5} | {ciolr} | {pct(r.get('engine_5y_eur'))} | "
               f"{pct(r['p_gt_15'], 0)} | {r['quality']:.0f} | {r['score']:.2f} | {r['confidence']} |")
     print("\nRanking uses your unified 5y (your inputs decide). CIO = with my proposed changes; '=' means no proposals.")
-    print("\n## Optionality (ranked separately; never a funding source unless thesis broken)")
-    print("Decision model = outcome tree (10y). Score = evidence 40% + thesis health 30% + payoff 30%.")
-    print("| # | Ticker | Wt | Outcome-tree 10y | Breakout payoff | Implied P(breakout) for 15% | P(-50%) | Thesis | Score | DCF 5y (ref) |\n|---|---|---|---|---|---|---|---|---|---|")
-    for r in rk["optionality"]:
-        ib = r.get("implied_breakout_p")
+    print("\n## Speculative (ranked separately; never a funding source unless thesis broken)")
+    print("Decision model = playbook (evidence lens, 10y) where speculative.yaml exists, else the outcome tree. Score = evidence 40% + thesis health 30% + payoff 30%. Columns: 10y = evidence-lens annual return; implied = right-tail weight (Opt+MB) the price needs for 15%.")
+    print("| # | Ticker | Wt | Outcome-tree 10y | Multibagger payoff | Implied P(multibagger) for 15% | P(-50%) | Thesis | Score | DCF 5y (ref) |\n|---|---|---|---|---|---|---|---|---|---|")
+    for r in rk["speculative"]:
+        ib = r.get("implied_multibagger_p")
         print(f"| {r['rank']} | {r['ticker']} | {r['weight']:.1%} | {pct(r.get('outcome_10y_eur'))} | "
-              f"{(str(round(r['breakout_payoff'], 1)) + 'x') if r.get('breakout_payoff') else '—'} | {pct(ib, 0) if ib is not None else 'n/a'} | "
+              f"{(str(round(r['multibagger_payoff'], 1)) + 'x') if r.get('multibagger_payoff') else '—'} | {pct(ib, 0) if ib is not None else 'n/a'} | "
               f"{pct(r.get('p_loss_gt_50'), 0)} | {r.get('thesis_health') or r['thesis_status']} | {r['score']:.1f} | {pct(r.get("dcf_5y_eur"))} |")
     if rk["unranked"]:
         print(f"\nUnranked (no engine run yet): {', '.join(rk['unranked'])}")
@@ -788,9 +817,14 @@ def main(argv=None):
     s = sp.add_parser("refresh", help="latest price -> facts -> rerun models (all holdings + watchlist by default)")
     s.add_argument("tickers", nargs="*"); s.add_argument("--all", action="store_true"); s.add_argument("--engine", action="store_true")
     s.add_argument("--no-rerun", action="store_true"); s.set_defaults(fn=cmd_refresh)
-    s = sp.add_parser("outcomes", help="optionality outcome tree (companies/<T>/outcomes.yaml) or --sleeve basket")
+    s = sp.add_parser("outcomes", help="speculative outcome tree (companies/<T>/outcomes.yaml) or --sleeve basket")
     s.add_argument("tickers", nargs="*"); s.add_argument("--sleeve", action="store_true"); s.add_argument("--dry", action="store_true")
+    s.add_argument("--tree", action="store_true", help="run the older four-branch outcomes.yaml even when speculative.yaml exists")
     s.set_defaults(fn=cmd_outcomes)
+    s = sp.add_parser("screen", help="quick screen of watchlist names without DD (light pass, not a model)")
+    s.add_argument("tickers", nargs="*"); s.set_defaults(fn=cmd_screen)
+    s = sp.add_parser("export", help="machine-readable snapshot for the Muse app -> muse-investing/data/expanse (push)")
+    s.add_argument("--out"); s.add_argument("--no-push", action="store_true"); s.set_defaults(fn=cmd_export)
     s = sp.add_parser("fit", help="assess adding a watchlist name to the portfolio")
     s.add_argument("ticker"); s.add_argument("--weight", type=float); s.add_argument("--fund"); s.set_defaults(fn=cmd_fit)
     s = sp.add_parser("builds", help="compare portfolio builds (portfolio/builds/*.yaml)")
@@ -805,7 +839,7 @@ def main(argv=None):
     s.add_argument("ticker"); s.add_argument("cases", nargs="+")
     s.set_defaults(fn=lambda a: print("\n".join(__import__("expanse.unified", fromlist=["ustress"]).ustress(
         company_dir(a.ticker).name, a.cases))))
-    s = sp.add_parser("new"); s.add_argument("ticker"); s.add_argument("--sleeve", choices=["core", "satellite", "optionality", "watchlist"])
+    s = sp.add_parser("new"); s.add_argument("ticker"); s.add_argument("--sleeve", choices=["core", "satellite", "speculative", "watchlist"])
     s.add_argument("--symbol"); s.add_argument("--name"); s.set_defaults(fn=cmd_new)
     s = sp.add_parser("status"); s.add_argument("tickers", nargs="*"); s.set_defaults(fn=cmd_status)
     for name, fn in [("validate", cmd_validate), ("reverse", cmd_reverse), ("quality", cmd_quality),
@@ -820,7 +854,7 @@ def main(argv=None):
     s = sp.add_parser("price"); s.add_argument("ticker"); s.add_argument("--symbol"); s.set_defaults(fn=cmd_price)
     s = sp.add_parser("extract"); s.add_argument("file"); s.add_argument("ticker"); s.set_defaults(fn=cmd_extract)
     s = sp.add_parser("import"); s.add_argument("file"); s.add_argument("ticker")
-    s.add_argument("--provider", choices=["tikr", "koyfin", "fiscal"], required=True); s.set_defaults(fn=cmd_import)
+    s.add_argument("--provider", choices=["tikr", "koyfin", "fiscal", "stockanalysis"], required=True); s.set_defaults(fn=cmd_import)
     s = sp.add_parser("rank"); s.add_argument("--json", action="store_true"); s.set_defaults(fn=cmd_rank)
     s = sp.add_parser("stress"); s.add_argument("ticker"); s.add_argument("cases", nargs="+"); s.set_defaults(fn=cmd_stress)
     s = sp.add_parser("portfolio"); s.set_defaults(fn=cmd_portfolio)
@@ -829,7 +863,7 @@ def main(argv=None):
     s = sp.add_parser("sources"); s.add_argument("ticker"); s.add_argument("--no-sec", action="store_true"); s.set_defaults(fn=cmd_sources)
     s = sp.add_parser("screenshot"); s.add_argument("ticker"); s.add_argument("images", nargs="*",
                    help="image paths; default = everything in companies/<T>/screenshots/")
-    s.add_argument("--provider", default="fiscal", choices=["fiscal", "tikr", "koyfin"]); s.add_argument("--currency")
+    s.add_argument("--provider", default="fiscal", choices=["fiscal", "tikr", "koyfin", "stockanalysis"]); s.add_argument("--currency")
     s.add_argument("--no-fundamentals", action="store_true"); s.set_defaults(fn=cmd_screenshot)
     s = sp.add_parser("fetch"); s.add_argument("ticker"); s.add_argument("urls", nargs="+"); s.add_argument("--name")
     s.set_defaults(fn=cmd_fetch)
@@ -840,13 +874,13 @@ def main(argv=None):
     s.set_defaults(fn=cmd_report)
     s = sp.add_parser("journal"); s.add_argument("ticker"); s.add_argument("--action", required=True); s.set_defaults(fn=cmd_journal)
     s = sp.add_parser("fundamentals"); s.add_argument("ticker"); s.add_argument("--export")
-    s.add_argument("--provider", choices=["tikr", "koyfin", "fiscal"]); s.add_argument("--scale", type=float, default=1.0,
+    s.add_argument("--provider", choices=["tikr", "koyfin", "fiscal", "stockanalysis"]); s.add_argument("--scale", type=float, default=1.0,
                    help="multiply export values (e.g. 0.001 if the export is in thousands)")
     s.add_argument("--currency"); s.set_defaults(fn=cmd_fundamentals)
     s = sp.add_parser("draft"); s.add_argument("ticker")
     s.add_argument("--variant", default="standard", choices=["standard", "embedded_lending", "serial_acquirer", "heico_type",
                                                              "retail_rollout", "broker_lender", "holdco_nav", "private_preipo"])
-    s.add_argument("--sleeve", choices=["core", "satellite", "optionality", "watchlist"]); s.add_argument("--name")
+    s.add_argument("--sleeve", choices=["core", "satellite", "speculative", "watchlist"]); s.add_argument("--name")
     s.add_argument("--currency"); s.add_argument("--force", action="store_true"); s.set_defaults(fn=cmd_draft)
     s = sp.add_parser("switch"); s.add_argument("holding"); s.add_argument("candidate_cagr", type=float)
     s.add_argument("--thesis-break", action="store_true"); s.set_defaults(fn=cmd_switch)

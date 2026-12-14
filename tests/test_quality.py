@@ -1,6 +1,6 @@
 import pytest
 
-from expanse.quality import optionality_score, quality_score, ranking_score
+from expanse.quality import speculative_score, quality_score, ranking_score
 from expanse.schema import FACTORS, Quality
 
 
@@ -26,8 +26,8 @@ def test_ranking_formula():
     assert ranking_score(0.12, 90) == pytest.approx(13.0)
 
 
-def test_optionality_score():
-    assert optionality_score(0.20, 0.5, 1.0) == pytest.approx(25.5)
+def test_speculative_score():
+    assert speculative_score(0.20, 0.5, 1.0) == pytest.approx(25.5)
 
 
 def test_evidence_required():

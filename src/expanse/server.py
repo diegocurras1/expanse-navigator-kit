@@ -88,7 +88,7 @@ def _actions():
         "corner":        ("engine", lambda a: E + ["corner"], "Build Portfolio Corner draft"),
         "news_some":     ("engine", lambda a: E + ["news", "--tickers", *a["tickers"]], "Refresh news"),
         "outcomes":      ("engine", lambda a: E + ["outcomes", a["ticker"]], "Rerun outcome tree"),
-        "outcomes_all":  ("engine", lambda a: E + ["outcomes", *__import__("expanse.settings", fromlist=["x"]).optionality_tickers()], "Rerun outcome trees"),
+        "outcomes_all":  ("engine", lambda a: E + ["outcomes", *__import__("expanse.settings", fromlist=["x"]).speculative_tickers()], "Rerun outcome trees"),
         "decide":        ("engine", lambda a: E + ["decide", a["ticker"], a["decision"], a["name"]] + (["--note", a["note"]] if a.get("note") else []),
                           "Decision on proposal"),
         "decide_many":   ("engine", lambda a: E + ["decide", a["ticker"], a["decision"], *a["names"]] + (["--note", a["note"]] if a.get("note") else []),
@@ -106,7 +106,7 @@ def _actions():
             f"Keep it under 200 words.", f"UI news {a['ticker']}"), "Explain news (agent)"),
         "agent_fit":      ("agent", lambda a: agent(
             f"Write a fit memo for {a['ticker']}: compare with the lowest-ranked holdings using quality, three-view returns, qualitative thesis, "
-            f"diversification and optionality; recommend size (profile.yaml sizing references) and funding source (funding order). Save it to "
+            f"diversification and speculative; recommend size (profile.yaml sizing references) and funding source (funding order). Save it to "
             f"companies/{a['ticker']}/fit_memo.md with today's date. {a.get('note') or ''}".strip(), f"UI fit memo {a['ticker']}"), "Fit memo (agent)"),
     }
 
@@ -349,8 +349,8 @@ def _holdings_api(op: str, a: dict) -> dict:
                 e.pop(f_, None)
             else:
                 e[f_] = float(e[f_])
-        if e.get("sleeve") and e["sleeve"] not in ("core", "satellite", "optionality"):
-            raise ValueError("sleeve must be core | satellite | optionality")
+        if e.get("sleeve") and e["sleeve"] not in ("core", "satellite", "speculative"):
+            raise ValueError("sleeve must be core | satellite | speculative")
     cash = a.get("cash")
     as_of = a.get("as_of") or None
     if as_of and not re.fullmatch(r"20\d\d-\d\d-\d\d", as_of):
