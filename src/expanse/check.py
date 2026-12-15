@@ -9,6 +9,7 @@ Checks per name (holdings + researched watchlist), against the LATEST run:
   - method label: valuation_method in results.json vs unified.yaml main/main_source (equity|nav|sotp) -> ERROR if they differ
   - engine values: the run carries price_reporting_ccy when reporting != price currency -> WARN if missing
   - stale estimates: roll_forward replace_by dates in the past -> WARN
+  - thesis-break tests: empty template rows in monitors.yaml -> ERROR; no tests -> WARN
 """
 from __future__ import annotations
 
@@ -80,7 +81,21 @@ def check_one(t: str) -> list[tuple[str, str]]:
     for k, x in (u.get("roll_forward") or {}).items():
         if isinstance(x, dict) and x.get("replace_by") and dt.date.today() > dt.date.fromisoformat(str(x["replace_by"])):
             out.append(("WARN", f"{t}: roll_forward.{k} estimate past replace_by {x['replace_by']}"))
+    out += check_monitors(t)
     return out
+
+
+def check_monitors(t: str) -> list[tuple[str, str]]:
+    """Thesis-break tests: a missing file or an empty template row would be exported as 'monitored' -> ERROR (2026-12-15)."""
+    p = company_dir(t) / "monitors.yaml"
+    if not p.exists():
+        return [("WARN", f"{t}: no monitors.yaml (no thesis-break tests)")]
+    ind = (yaml.safe_load(p.read_text()) or {}).get("indicators") or []
+    if not ind:
+        return [("WARN", f"{t}: monitors.yaml has no thesis-break tests")]
+    bad = [n for n, i in enumerate(ind) if not str(i.get("name") or "").strip()
+           or (i.get("breaks") in (None, "", 0) and i.get("supports") in (None, "", 0) and not i.get("breaks_text"))]
+    return [("ERROR", f"{t}: monitors.yaml test row(s) {bad} are empty template rows (no name or no break line)")] if bad else []
 
 
 def run() -> list[tuple[str, str]]:

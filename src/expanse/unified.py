@@ -955,6 +955,31 @@ def contrast_impacts(t: str, u: dict, base_models) -> list[dict]:
     return out
 
 
+def _override_groups(ovs: list[dict]) -> list[list[dict]]:
+    """Bridge steps: overrides from one accepted proposal (same `reason`) form one step; others stand alone."""
+    groups, idx = [], {}
+    for o in ovs:
+        r = o.get("reason") if str(o.get("reason") or "").startswith("accepted proposal:") else None
+        if r is not None and r in idx:
+            groups[idx[r]].append(o)
+        else:
+            if r is not None:
+                idx[r] = len(groups)
+            groups.append([o])
+    return groups
+
+
+def _override_label(grp: list[dict]) -> str:
+    o = grp[0]
+    if o.get("bridge_label"):
+        return o["bridge_label"]
+    if len(grp) == 1:
+        return f"{o['key']} = {o.get('value')}"
+    keys = ", ".join(dict.fromkeys(f"{g['key']} = {g.get('value')}" for g in grp))
+    scope = " (main + cross-check)" if any(g.get("model") for g in grp) and any(not g.get("model") for g in grp) else ""
+    return f"{o['reason'].removeprefix('accepted proposal: ')}: {keys}{scope}"
+
+
 def bridge(t: str) -> list[dict]:
     """Main model, your selected case: sheet as built → current facts (no roll) → rolled forward → overrides →
     25/50/25 scenarios → cross-check blend. Values per share in price currency."""
@@ -1019,15 +1044,14 @@ def bridge(t: str) -> list[dict]:
                     "value_ps": _f(m1b.value(zz, zz)["value_ps"][0])})
     _, _, main, models = build_models(t)
     if u.get("overrides"):
-        # one override at a time, in file order (each step's effect is visible)
+        # one override (or one accepted proposal = all its keys, main + cross-check) at a time, in file order
         acc = []
-        for o in u["overrides"]:
-            acc.append(o)
+        for grp in _override_groups(u["overrides"]):
+            acc += grp
             uo = copy.deepcopy(u)
             uo["overrides"] = list(acc)
             _, _, mo, _ = build_models(t, uo)
-            lab = o.get("bridge_label") or f"{o['key']} = {o.get('value')}"
-            out.append({"step": f"+ override: {lab}", "value_ps": _f(mo.value(zz, zz)["value_ps"][0])})
+            out.append({"step": f"+ override: {_override_label(grp)}", "value_ps": _f(mo.value(zz, zz)["value_ps"][0])})
     # bridge_steps in unified.yaml: extra measured steps after the overrides (e.g. a lease proposal), not applied
     for b_ in u.get("bridge_steps") or []:
         _, _, mb, _ = build_models(t, u, b_["apply"])
