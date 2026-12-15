@@ -112,18 +112,18 @@ def load_sheet(t: str) -> dict:
     return load_yaml(p)
 
 
-def load_standard_expanse(t: str) -> dict:
+def load_standard_expanse(t: str, fname: str = "standard_expanse.yaml") -> dict:
     """Standard-structure inputs built by Expanse (companies/<T>/standard_expanse.yaml), same schema as a parsed
     standard tab: growth_cases (periods + 5 cases), margin_y1, margin_cases (year-N target), paths (tax, capex_pct,
     da_pct, nwc_pct per year), terminal_growth, wacc (your CAPM inputs), base {year, revenue}. Used where the user has
     no tab. Missing per-year paths can be given as scalars and are broadcast."""
-    p = company_dir(t) / "standard_expanse.yaml"
+    p = company_dir(t) / fname
     if not p.exists():
         raise FileNotFoundError(f"{p} missing (build it per frameworks/dcf.md §0, 'no tab' rule)")
     d = load_yaml(p)
     N = d.setdefault("horizon", 30)
     d.setdefault("layout", "standard")
-    d.setdefault("tab", "expanse-built standard (standard_expanse.yaml)")
+    d.setdefault("tab", f"expanse-built standard ({fname})")
     d.setdefault("selected", {"growth": "Base", "margin": "Base"})
     d.setdefault("first_year", int(d["base"]["year"]) + 1)
     pa = d.setdefault("paths", {})
@@ -298,6 +298,12 @@ def apply_overrides(d: dict, ovs: list[dict]) -> dict:
             d.setdefault("_path_ov", {})[(what, case)] = val
         elif k.startswith("path_base."):
             d.setdefault("_pathbase_ov", {})[k.split(".", 1)[1]] = val
+        elif k.startswith("path_tail."):
+            # path_tail.<what> = {year: value|null}: like path_base but ONLY from the first anchor year on (earlier years
+            # untouched; path_base holds the first anchor flat backwards). null = the current Base value in that year.
+            d.setdefault("_pathtail_ov", {})[k.split(".", 1)[1]] = val
+        elif k == "cross_weight":
+            d["_cross_weight"] = float(val)     # read in build_models: weight of the cross-check model (CIO contrast)
         elif k == "lease_per_drev":
             # retail roll-outs under IFRS 16: new-store lease capital per unit of revenue growth (cash-flow charge
             # lease_per_drev x Δrevenue each year; leases already signed stay in debt)
@@ -422,6 +428,27 @@ class Model:
                 for c in list(tab):
                     if (tbl, c) not in fixed:
                         tab[c] = tab[c] + delta
+        # path_tail.<growth|margin|rr|roic> = {year: value|null}: from the first anchor year on, EVERY case is re-anchored
+        # (null = that case's own value in that year, e.g. {20: null, 30: 0.025} = each case fades linearly from its own
+        # year-20 value to 2.5% in year 30, flat after). Years before the first anchor are untouched; the result is capped at
+        # the existing path (a fade never raises a case already below it).
+        for what, anchors in (d.get("_pathtail_ov") or {}).items():
+            if self.layout == "standard":
+                i = 0 if what == "growth" else 1
+                cases = list(self.tables)
+            else:
+                tab = self.rr_tab if what == "rr" else self.ro_tab
+                cases = list(tab)
+            y0 = min(int(y) for y in anchors)
+            for c in cases:
+                p = self.tables[c][i] if self.layout == "standard" else tab[c]
+                a = {int(y): (float(p[int(y) - 1]) if v is None else float(v)) for y, v in anchors.items()}
+                new = np.concatenate([p[: y0 - 1], np.minimum(p, self._anchor_path(a))[y0 - 1:]])   # a fade never raises
+                if self.layout == "standard":
+                    g, m = self.tables[c]
+                    self.tables[c] = (new, m) if i == 0 else (g, new)
+                else:
+                    tab[c] = new
 
     def _anchor_path(self, anchors: dict) -> np.ndarray:
         ys = sorted(int(y) for y in anchors)
@@ -848,8 +875,17 @@ def build_models(t: str, u: dict | None = None, extra_overrides: list | None = N
         else:
             tgt[name] = o["value"]
     allov = [o for o in allov if not o["key"].startswith(("fact.", "roll."))]
+    # parts=on (contrast/CIO item, 2026-12-15): the decision structure becomes the sum-of-the-parts model in
+    # unified.yaml cio_parts (src/expanse/sotp.py); your single-model sheet is not used for this set
+    from .sotp import build_sum, parts_on
+    if parts_on(allov):
+        sm = build_sum(t, u, allov)
+        return u, load_sheet_optional(t), sm, [(sm, 1.0)]
     bkov = [o for o in allov if o["key"].startswith(("broker.", "bank.", "holdco."))]
     allov = [o for o in allov if not o["key"].startswith(("broker.", "bank.", "holdco."))]
+    # cross_weight = x (contrast key): weight of the cross-check model in the blend (1.0 = cross-check becomes the main)
+    xw = [float(o["value"]) for o in allov if o["key"] == "cross_weight"]
+    allov = [o for o in allov if o["key"] != "cross_weight"]
     dd = load_sheet_optional(t)
     main_layout = u["main"]
     main_src = u.get("main_source", "user")
@@ -889,8 +925,10 @@ def build_models(t: str, u: dict | None = None, extra_overrides: list | None = N
         if src != "user":       # same discount rate as the main model (your CAPM)
             cross.W1 = main.W1
             cross.wacc_detail = main.wacc_detail
-        w = cc.get("weight", 0.3)
-        models = [(main, 1 - w), (cross, w)]
+        w = xw[-1] if xw else cc.get("weight", 0.3)
+        models = [(main, 1 - w), (cross, w)] if w < 1 else [(main, 0.0), (cross, 1.0)]
+    elif xw:
+        raise ValueError("cross_weight needs a cross_check model in unified.yaml")
     return u, dd, main, models
 
 
@@ -1106,6 +1144,14 @@ def run_unified(t: str, mc: bool = True) -> dict:
                    "upside": wc["upside_to_value"], "cagr_5y_eur": wc["cagr_5y_eur"], "cagr_10y_eur": wc["cagr_10y_eur"],
                    "irr_long_run_eur": _f(to_eur(lr, drift)) if lr == lr else None,
                    "price_for_15pct": _price_for(ms, 0.15, drift)}
+            if getattr(ms[0][0], "layout", None) == "sotp":
+                from .sotp import parts_detail
+                sm = ms[0][0]
+                cio["parts"] = parts_detail(sm)
+                cio["mc"] = {k: _mc(ms, price, drift).get(k) for k in ("p_gt_hurdle_5y", "p_loss_5y", "central_5y_eur_p50")}
+                cio["scenarios"] = {k: {"value_today": v["value_today"], "cagr_5y_eur": v["cagr_5y_eur"]}
+                                    for k, v in _scenario_block(ms, price, drift).items()}
+                cio["not_applied_to_parts"] = [o["key"] for o in getattr(sm, "ignored", [])]
         except Exception as e:  # noqa: BLE001
             cio = {"error": f"{type(e).__name__}: {e}"}
     bz = {"price": price, "currency": u["currency"]["price"],
@@ -1195,7 +1241,9 @@ def _equity_extras(main) -> dict:
             # Gordon: P/B = (ROE - g) / (ke - g) -> ROE the price implies (steady state)
             if b0:
                 out["roe_implied_by_price"] = (mcap / b0) * (ke - g) + g
-            out["roe_path_base"] = [float(x) for x in r["roe"][0][[0, 4, 9, 19, 29]]]
+            yrs = [main.base_year + 1 + i for i in (0, 4, 9, 19, 29)]
+            out["roe_path_base"] = {str(y): float(x) for y, x in zip(yrs, r["roe"][0][[0, 4, 9, 19, 29]])}
+            out["roe_path_note"] = "ROE in forecast years 1, 5, 10, 20 and 30 (Base case)"
             out["residual_income_value"] = float(r["residual_income_value"][0])
     else:
         out.update(nav_0_ps=main.nav0, value_discount=main.vdisc, price_to_nav=main.price / main.nav0 if main.nav0 else None,
@@ -1204,6 +1252,45 @@ def _equity_extras(main) -> dict:
                    nav_growth_5y=float((r["nav_ps"][0, 4] / main.nav0) ** 0.2 - 1),
                    dividend_yield_y1=float(r["div_ps"][0, 0] / main.price), exit_discount_base=float(r["exit_discount"][0]))
     return out
+
+
+def _equity_band(t: str, u: dict, main, models, price, drift) -> dict:
+    """Assumption range INSIDE the one decision model (Muse review 2026-12-15): scenarios, cost of equity +1pt, and a
+    method-specific stress (bank: ROE fade 5 years faster / slower; NAV: no de-rating; holdco DE: no structural discount
+    and beta 1.0 with the discount; broker: required capital schedule). Values from the engine, nothing estimated."""
+    sc = _scenario_block(models, price, drift)
+    band = {"conservative": {"value_ps": sc["Conservative"]["value_today"], "cagr_5y_eur": sc["Conservative"]["cagr_5y_eur"]},
+            "optimistic": {"value_ps": sc["Optimistic"]["value_today"], "cagr_5y_eur": sc["Optimistic"]["cagr_5y_eur"]}}
+    def meas(ovs):
+        try:
+            _, _, _, ms = build_models(t, u, ovs)
+            w = _weighted(ms, price, drift)
+            return {"value_ps": w["value_today"], "cagr_5y_eur": w["cagr_5y_eur"]}
+        except Exception as e:  # noqa: BLE001
+            return {"error": f"{type(e).__name__}: {e}"}
+    band["cost_of_equity_plus_1pt"] = meas([{"key": "wacc.value", "value": round(main.W1 + 0.01, 5)}])
+    if main.method == "holdco_nav_compounding":
+        z = np.array([0.0])
+        cur = 1 - price / main.nav0 if main.nav0 else 0.0
+        band["no_de_rating"] = {**meas([{"key": f"holdco.valuation.exit_discount_cases.{c}", "value": round(cur, 4)} for c in CASES]),
+                                "exit_discount": cur, "note": f"exit at today's level ({cur:+.1%}) instead of the assumed discount"}
+        band["de_rating_note"] = (f"The 5y return includes a de-rating from today's {(-cur):+.1%} premium/discount to the assumed "
+                                  f"{float(main.value(z, z)['exit_discount'][0]):.1%} exit discount")
+    if main.method == "holdco_de":
+        band["no_structural_discount"] = meas([{"key": "structural_discount", "value": 0.0}])
+        band["beta_1_with_discount"] = meas([{"key": "wacc.beta", "value": 1.0}])
+    if main.method == "bank_distributable":
+        V = (main.d or {})
+        band["roe_fade_note"] = "ROE fade ±5 years: measure with the yield_drift path shifted (see contrast); terminal ROE ±3pt in contrast"
+    if main.method == "broker_owner_earnings":
+        z = np.array([0.0])
+        r = main.value(z, z)
+        band["capital_schedule"] = {"net_income_y1_5": [float(x) for x in r["earnings"][0][:5]],
+                                    "capital_retained_y1_5": [float(x) for x in r["retained"][0][:5]],
+                                    "excess_capital_today": main.cash,
+                                    "note": "retention = 3x the regulatory requirement on NEW margin-loan growth (+1% on client cash); the "
+                                            "capital already above the 3x buffer is counted once as value today (cash), not released again"}
+    return band
 
 
 def _run_equity(t, u, main, models, scen, weighted, irr_lr, mcout, price, drift) -> dict:
@@ -1228,7 +1315,7 @@ def _run_equity(t, u, main, models, scen, weighted, irr_lr, mcout, price, drift)
             "sheet": {"value_ps": None, "price": None, "upside": None, "wacc": None, "tab": main.d.get("tab"),
                       "main_source": u.get("main_source")},
             "engine": _engine_cross(t), "cio_view": None, "contrast": contrast, "buyzone": bz, "drift": drift,
-            "equity": _equity_extras(main)}
+            "equity": {**_equity_extras(main), "band": _equity_band(t, u, main, models, price, drift)}}
 
 
 def _eq_value(m, ke, g):

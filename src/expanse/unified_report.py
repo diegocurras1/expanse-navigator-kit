@@ -59,7 +59,24 @@ def render_unified(t: str, R: dict, res: dict) -> str:
                 v = X[k]
                 L.append(f"- {lab}: **{pct(v) if k not in ('pe_year1', 'price_to_book', 'nav_0_ps', 'residual_income_value') else num(v, 2)}**")
         if X.get("roe_path_base"):
-            L.append("- ROE path, Base (y1 / y5 / y10 / y20 / y30): " + " / ".join(pct(x) for x in X["roe_path_base"]))
+            rp = X["roe_path_base"]
+            L.append("- ROE path, Base case (forecast years 1 / 5 / 10 / 20 / 30): " + " / ".join(f"{y}: {pct(x)}" for y, x in rp.items()))
+        B = X.get("band") or {}
+        if B:
+            L += ["", "## Assumption band (inside the one decision model)", "| Variant | Value/share | 5y EUR |", "|---|---|---|"]
+            lab = {"conservative": "Conservative case", "optimistic": "Optimistic case", "cost_of_equity_plus_1pt": "Cost of equity +1 pt",
+                   "no_de_rating": "No de-rating (exit at today's discount)", "no_structural_discount": "No structural discount (cost of equity only)",
+                   "beta_1_with_discount": "Beta 1.0 with the structural discount"}
+            for k, x in B.items():
+                if isinstance(x, dict) and "value_ps" in x:
+                    L.append(f"| {lab.get(k, k)} | {num(x['value_ps'], 2)} | {pct(x['cagr_5y_eur'])} |")
+            if B.get("de_rating_note"):
+                L.append(f"\n_{B['de_rating_note']}._")
+            if B.get("capital_schedule"):
+                cs = B["capital_schedule"]
+                L.append("\n**Capital schedule (Base, years 1-5):** net income " + " / ".join(num(x) for x in cs["net_income_y1_5"])
+                         + "; capital retained " + " / ".join(num(x) for x in cs["capital_retained_y1_5"])
+                         + f"; excess capital counted today {num(cs['excess_capital_today'])}. {cs['note']}.")
     if cio and cio.get("items"):
         L.append("")
         L.append("CIO view applies: " + "; ".join(cio["items"]) + ".")

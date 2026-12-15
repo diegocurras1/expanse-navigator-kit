@@ -222,7 +222,8 @@ def engine_table(t: str) -> dict | None:
         a = load_assumptions(t)
     except Exception:  # noqa: BLE001
         return None
-    out = {"label": "Expanse engine (independent model)", "cases": {}, "variant": a.variant}
+    out = {"label": "Expanse engine (independent model)", "cases": {}, "variant": a.variant,
+           "currency": a.reporting_currency, "note": f"values in the reporting currency ({a.reporting_currency})"}
     names = {"bear": "Conservative", "base": "Base", "bull": "Optimistic"}
     for sc, lab in names.items():
         try:

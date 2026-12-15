@@ -2620,12 +2620,32 @@ def dcf_tab(t: str, u: dict | None, out: Path | None = None) -> str | None:
     ccy = ((u or {}).get("market") or {}).get("currency") or ""
     runs = sorted((company_dir(t) / "runs").glob("*_unified*")) if (company_dir(t) / "runs").exists() else []
     xl = next((r / "model.xlsx" for r in reversed(runs) if (r / "model.xlsx").exists()), None)
+    meth = (u or {}).get("valuation_method")
+    fin = meth in ("bank_distributable", "broker_owner_earnings", "holdco_de", "holdco_nav_compounding")
+    if fin and "engine" in D_["views"]:
+        D_["views"]["engine"]["label"] = "Engine (different method: " + str(D_["views"]["engine"].get("variant")) + ")"
     views = [(k, v["label"]) for k, v in D_["views"].items()]
     vb = "".join(f"<button class='seg{' on' if i == 0 else ''}' data-v='{k}' onclick=\"dcfView('{k}',this)\">{esc(lab)}</button>" for i, (k, lab) in enumerate(views))
     cb = "".join(f"<button class='seg{' on' if c == 'Base' else ''}' data-c='{c}' onclick=\"dcfCase('{c}',this)\">{c}</button>" for c in ("Conservative", "Base", "Optimistic"))
-    return (help_text("The full model behind each view, year by year. <b>Your model</b> = your Google-sheet DCF with today's facts (price, shares, debt, cash, "
-                      "actual 2026 base, latest reported starting margin). <b>CIO view</b> = the same with every proposal applied (changed cells highlighted). "
-                      "<b>Engine</b> = the independent Expanse model. Amounts in millions of the reporting currency; value per share in the price currency.")
+    band = (((u or {}).get("equity") or {}).get("band") or {}) if fin else {}
+    btab = ""
+    if band:
+        lab = {"conservative": "Conservative case", "optimistic": "Optimistic case", "cost_of_equity_plus_1pt": "Cost of equity +1 pt",
+               "no_de_rating": "No de-rating (exit at today's discount)", "no_structural_discount": "No structural discount",
+               "beta_1_with_discount": "Beta 1.0 with the structural discount"}
+        rws = "".join(f"<tr><td>{esc(lab.get(k, k))}</td><td class='n'>{nm(x.get('value_ps'), 2)}</td>{td_ret(x.get('cagr_5y_eur'))}</tr>"
+                      for k, x in band.items() if isinstance(x, dict) and "value_ps" in x)
+        btab = ("<div class='card small'><b>Assumption band (inside the one decision model)</b><table class='small'><thead><tr><th>Variant</th>"
+                "<th class='n'>Value / share</th><th class='n'>5y / yr</th></tr></thead><tbody>" + rws + "</tbody></table>"
+                + (f"<div class='mut'>{esc(band['de_rating_note'])}.</div>" if band.get("de_rating_note") else "")
+                + (f"<div class='mut'>{esc(band['capital_schedule']['note'])}.</div>" if band.get("capital_schedule") else "") + "</div>")
+    intro = ("One decision model fitted to the business (" + esc(meth or "") + "), year by year, with an assumption band. The <b>Engine</b> is a "
+             "different-method cross-check: its gap is method vs method. Amounts in millions of the reporting currency; value per share in the price currency."
+             if fin else
+             "The full model behind each view, year by year. <b>Your model</b> = your Google-sheet DCF with today's facts (price, shares, debt, cash, "
+             "actual 2026 base, latest reported starting margin). <b>CIO view</b> = the same with every proposal applied (changed cells highlighted). "
+             "<b>Engine</b> = the independent Expanse model. Amounts in millions of the reporting currency; value per share in the price currency.")
+    return (help_text(intro) + btab
             + f"<div class='segs'>{vb}<span class='sp'></span>{cb}</div><div id='dcfBody'></div>"
             + ((f"<p class='small'>Excel with live formulas (your model, cross-check, CIO view, engine values): {xlsx_link(xl, out, t, xl.parent.name) if out else ''} "
                 f"<span class='mut'>({esc(xl.parent.name)})</span> {copy_path_btn(xl, 'copy file path')}</p>" if xl else "") if not READER else
