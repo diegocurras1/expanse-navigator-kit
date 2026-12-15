@@ -256,6 +256,208 @@ body.reader .srvonly,body.reader .actions,body.reader .colbar .rst{display:none!
 """
 
 JS = """
+/* column chips (show / hide, remembered) + drag-to-reorder rows (remembered) for .colsel tables */
+const COL_DEFAULT_OFF={hold:['Name','the user LR','CIO LR','Model','Price'],wl:['the user LR','CIO LR','Model']};
+function colInit(){document.querySelectorAll('table.colsel').forEach(t=>{const id=t.id;const bar=document.querySelector(`.colbar[data-for="${id}"]`);if(!bar)return;
+ const hs=[...t.tHead.rows[0].cells].map(c=>c.textContent.trim());const key='xf-cols-'+location.pathname+'#'+id;
+ let off;try{off=JSON.parse(localStorage.getItem(key))}catch(e){off=null}if(!Array.isArray(off))off=COL_DEFAULT_OFF[id]||[];
+ const apply=()=>{hs.forEach((h,i)=>{const hide=off.includes(h);[...t.rows].forEach(r=>{if(r.cells[i])r.cells[i].style.display=hide?'none':''})});
+  bar.innerHTML='<span class="small mut">Columns:</span> '+hs.map((h,i)=>h&&h!=='Ticker'?`<span class="chip ${off.includes(h)?'off':''}" data-i="${i}">${h.replace(/</g,'&lt;')}${off.includes(h)?' +':' ×'}</span>`:'').join('')+
+   ` <span class="chip rst" title="reset columns and row order">reset</span> <span class="small mut" style="margin-left:6px">drag rows to reorder</span>`;
+  bar.querySelectorAll('.chip[data-i]').forEach(c=>c.onclick=()=>{const h=hs[+c.dataset.i];off=off.includes(h)?off.filter(x=>x!==h):[...off,h];localStorage.setItem(key,JSON.stringify(off));apply()});
+  bar.querySelector('.rst').onclick=()=>{localStorage.removeItem(key);localStorage.removeItem('xf-rows-'+location.pathname+'#'+id);location.reload()}};
+ apply();rowDrag(t)})}
+function rowDrag(t){const tb=t.tBodies[0];if(!tb)return;const key='xf-rows-'+location.pathname+'#'+t.id;const tk=r=>(r.cells[0]&&r.cells[0].textContent.trim())||'';
+ try{const ord=JSON.parse(localStorage.getItem(key)||'null');if(Array.isArray(ord)){const m={};[...tb.rows].forEach(r=>m[tk(r)]=r);ord.forEach(k=>{if(m[k])tb.appendChild(m[k])});[...tb.rows].forEach(r=>{if(!ord.includes(tk(r)))tb.appendChild(r)})}}catch(e){}
+ let drag=null;[...tb.rows].forEach(r=>{r.draggable=true;r.classList.add('drg');
+  r.addEventListener('dragstart',e=>{drag=r;r.classList.add('dragging');e.dataTransfer.effectAllowed='move'});
+  r.addEventListener('dragend',()=>{r.classList.remove('dragging');drag=null;localStorage.setItem(key,JSON.stringify([...tb.rows].map(tk)))});
+  r.addEventListener('dragover',e=>{e.preventDefault();if(!drag||drag===r)return;const b=r.getBoundingClientRect();tb.insertBefore(drag,(e.clientY-b.top)>b.height/2?r.nextSibling:r)})});
+ t.querySelectorAll('th').forEach(th=>th.addEventListener('click',()=>localStorage.removeItem(key)))}
+window.addEventListener('load',colInit);
+
+/* company price chart */
+let PCR='1Y';
+function pcRange(k,b){PCR=k;document.querySelectorAll('.pchart .seg').forEach(x=>x.classList.toggle('on',x===b));pcDraw()}
+function pcDraw(){if(!window.PC)return;const S=PC.s;const end=new Date(S[S.length-1][0]);let st=new Date(end);
+ const mo={'1M':1,'3M':3,'6M':6,'1Y':12,'3Y':36,'5Y':60}[PCR];if(PCR==='YTD')st=new Date(end.getFullYear(),0,1);else st.setMonth(st.getMonth()-mo);
+ const pts=S.filter(p=>new Date(p[0])>=st);if(pts.length<2)return;const ys=pts.map(p=>p[1]);
+ const refs=[PC.bz,PC.val].filter(x=>x!=null&&isFinite(x));let lo=Math.min(...ys),hi=Math.max(...ys);
+ refs.forEach(r=>{if(r<hi*1.6&&r>lo*0.5){lo=Math.min(lo,r);hi=Math.max(hi,r)}});const pad=(hi-lo)*0.08||1;lo-=pad;hi+=pad;
+ const W=1000,H=260,L=8,R=60,T=10,B=24,x=i=>L+(W-L-R)*i/(pts.length-1),y=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo));
+ const up=ys[ys.length-1]>=ys[0];const col=up?'var(--good)':'var(--bad)';
+ let d='M'+pts.map((p,i)=>x(i).toFixed(1)+','+y(p[1]).toFixed(1)).join(' L');
+ let h=`<defs><linearGradient id="pcg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${up?'#22c55e':'#f2555a'}" stop-opacity=".28"/><stop offset="1" stop-color="${up?'#22c55e':'#f2555a'}" stop-opacity="0"/></linearGradient></defs>`;
+ for(let k=0;k<=4;k++){const v=lo+(hi-lo)*k/4;h+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${W-R+6}" y="${y(v)+4}">${v.toFixed(v<100?2:0)}</text>`}
+ h+=`<path d="${d} L${x(pts.length-1)},${H-B} L${x(0)},${H-B} Z" fill="url(#pcg)"/><path d="${d}" fill="none" stroke="${col}" stroke-width="2"/>`;
+ const lab=[];if(PC.bz!=null&&PC.bz>lo&&PC.bz<hi){h+=`<line x1="${L}" x2="${W-R}" y1="${y(PC.bz)}" y2="${y(PC.bz)}" stroke="var(--acc)" stroke-dasharray="5 5"/>`;lab.push('<span style="color:var(--acc)">- - buy below for 15%: '+PC.bz.toFixed(2)+'</span>')}
+ if(PC.val!=null&&PC.val>lo&&PC.val<hi){h+=`<line x1="${L}" x2="${W-R}" y1="${y(PC.val)}" y2="${y(PC.val)}" stroke="var(--cio)" stroke-dasharray="2 4"/>`;lab.push('<span style="color:var(--cio)">··· model value: '+PC.val.toFixed(2)+'</span>')}
+ const n=pts.length,ticks=[0,Math.floor(n/3),Math.floor(2*n/3),n-1];ticks.forEach(i=>{h+=`<text x="${x(i)-(i===n-1?50:0)}" y="${H-6}">${pts[i][0]}</text>`});
+ h+=`<rect id="pcHov" x="0" y="0" width="${W}" height="${H}" fill="transparent"/><line id="pcX" y1="${T}" y2="${H-B}" stroke="var(--mut)" stroke-dasharray="3 3" style="display:none"/><circle id="pcDot" r="4" fill="${col}" style="display:none"/>`;
+ const svg=document.getElementById('pcSvg');svg.innerHTML=h;
+ const chg=ys[ys.length-1]/ys[0]-1;document.getElementById('pcChg').innerHTML=`<b class="${chg>=0?'g':'b'}">${chg>=0?'+':''}${(chg*100).toFixed(1)}%</b> <span class="mut">${PCR} · ${pts[0][0]} → ${pts[n-1][0]}</span>`;
+ document.getElementById('pcLeg').innerHTML=lab.join(' &nbsp; ')+(lab.length?' &nbsp; ':'')+'price in '+PC.ccy+' (as quoted; daily last 12 months, weekly before)';
+ svg.onmousemove=e=>{const bb=svg.getBoundingClientRect();const fx=(e.clientX-bb.left)/bb.width*W;let i=Math.round((fx-L)/(W-L-R)*(n-1));i=Math.max(0,Math.min(n-1,i));
+  const X=document.getElementById('pcX'),D=document.getElementById('pcDot');X.setAttribute('x1',x(i));X.setAttribute('x2',x(i));X.style.display='';D.setAttribute('cx',x(i));D.setAttribute('cy',y(pts[i][1]));D.style.display='';
+  document.getElementById('pcChg').innerHTML=`<b>${pts[i][1].toFixed(2)}</b> <span class="mut">${pts[i][0]} · ${((pts[i][1]/ys[0]-1)*100).toFixed(1)}% vs range start</span>`};
+ const head=document.getElementById('pcChg').innerHTML;svg.onmouseleave=()=>{document.getElementById('pcX').style.display='none';document.getElementById('pcDot').style.display='none';
+  const c2=ys[ys.length-1]/ys[0]-1;document.getElementById('pcChg').innerHTML=`<b class="${c2>=0?'g':'b'}">${c2>=0?'+':''}${(c2*100).toFixed(1)}%</b> <span class="mut">${PCR} · ${pts[0][0]} → ${pts[n-1][0]}</span>`}}
+window.addEventListener('load',()=>{if(window.PC)pcDraw()});
+
+/* DCF tab */
+let DV=null,DC='Base';
+function fmtN(x,k){if(x==null||isNaN(x))return '—';const a=Math.abs(x);return a>=1e5?Math.round(x).toLocaleString('en-US'):a>=100?x.toLocaleString('en-US',{maximumFractionDigits:0}):x.toLocaleString('en-US',{maximumFractionDigits:k??1})}
+function fmtP(x){return x==null||isNaN(x)?'—':(x*100).toFixed(1)+'%'}
+function dcfView(v,b){DV=v;document.querySelectorAll('.segs [data-v]').forEach(x=>x.classList.toggle('on',x===b));dcfRender()}
+function dcfCase(c,b){DC=c;document.querySelectorAll('.segs [data-c]').forEach(x=>x.classList.toggle('on',x===b));dcfRender()}
+const LAB={revenue:'Revenue',growth:'Growth',margin:'Operating margin',ebit:'Operating profit (EBIT)',tax_rate:'Tax rate',nopat:'After-tax operating profit (NOPAT)',
+ da:'D&A (added back)',capex:'Capex',nwc:'Change in working capital',fcf:'Free cash flow',discount_factor:'Discount factor',pv:'Present value',
+ reinvestment_rate:'Reinvestment rate',roic:'Return on invested capital',reinvestment:'Reinvestment',wacc_path:'Discount rate (WACC)',
+ ebit_margin:'Operating margin',maint_capex:'Maintenance capex',growth_capex:'Growth capex',acquisitions:'Acquisitions',d_nwc:'Change in working capital',
+ sbc:'Stock-based comp.',variant_reinvestment:'Credit book / other reinvestment',owner_fcf:'Owner free cash flow',shares:'Diluted shares',fcf_ps:'FCF per share'};
+const PCT=new Set(['growth','margin','tax_rate','reinvestment_rate','roic','wacc_path','ebit_margin','policy_rate','credit_yield','cost_of_risk','cet1_target','roe','efficiency_ratio','pretax_margin','accounts_growth','nav_growth']);
+Object.assign(LAB,{customers:'Customers (m)',credit_book:'Credit book',deposits:'Deposits & funding',policy_rate:'Policy rate',credit_yield:'Credit yield',
+ funding_cost:'Funding cost',credit_losses:'Credit losses',cost_of_risk:'Cost of risk',operating_costs:'Operating costs',pretax:'Pretax profit',sbc:'Stock-based pay',
+ net_income:'Net income',rwa:'Risk-weighted assets',cet1_target:'CET1 target',required_equity:'Required equity',roe:'Return on equity',efficiency_ratio:'Efficiency ratio',
+ distributable:'Distributable to shareholders',accounts_growth:'Account growth',interest_earning_assets:'Interest-earning assets',net_interest_income:'Net interest income',
+ commissions:'Commissions',pretax_margin:'Pretax margin',capital_retained:'Regulatory capital retained',margin_loans:'Margin loans',credits:'Client cash',
+ segment_earnings:'Segment earnings',central_costs:'Central costs',corporate_interest:'Corporate interest',preferred_dividends:'Preferred dividends',
+ distributable_earnings:'Distributable earnings',retained:'Retained for growth',gross_assets:'Gross assets',income_received:'Dividends & cash received',
+ holdco_costs:'Holding costs',tax_leakage:'Tax leakage',dividend_paid:'Dividend paid',nav:'Net asset value',nav_ps:'NAV per share',dividend_ps:'Dividend per share',nav_growth:'NAV growth'});
+function rowsTable(rows,base){const ys=rows.year;const keys=Object.keys(rows).filter(k=>k!=='year');
+ let h='<div class="tw"><table class="small dcf"><thead><tr><th>Year</th>'+ys.map(y=>'<th class="n">'+y+'</th>').join('')+'</tr></thead><tbody>';
+ keys.forEach(k=>{h+='<tr><td><b>'+(LAB[k]||k)+'</b></td>'+rows[k].map((x,i)=>{const b=base&&base[k]?base[k][i]:null;const ch=b!=null&&x!=null&&Math.abs(x-b)>Math.max(1e-6,Math.abs(b)*1e-4);
+  return '<td class="n'+(ch?' chg':'')+'"'+(ch?' title="your model: '+(PCT.has(k)?fmtP(b):fmtN(b,k==='discount_factor'?3:1))+'"':'')+'>'+(PCT.has(k)?fmtP(x):fmtN(x,k==='discount_factor'?3:1))+'</td>'}).join('')+'</tr>'});
+ return h+'</tbody></table></div>'}
+function retTable(R,note){if(!R||!R.rows)return '';const cl=x=>x==null?'':(x>=0.15?'g':x<0?'b':'');
+ let h='<div class="card small rets"><b>Expected value and returns (this view)</b> <span class="mut">price '+fmtN(R.price,2)+' '+DCF_CCY+'</span>'+
+  '<div class="tw"><table class="small"><thead><tr><th>Case</th><th class="n" title="scenario weight">Weight</th><th class="n" title="model value per share today">Value / share</th><th class="n" title="value ÷ price − 1">Upside</th>'+
+  '<th class="n" title="yearly return over 5 years if the price reaches the model value in year 5 (FCF per share received meanwhile), in EUR">5y return / yr</th>'+
+  '<th class="n" title="same over 10 years">10y return / yr</th><th class="n" title="yearly return if you buy today, hold forever and the company delivers exactly this model: the discount rate at which value = price">Long-run return / yr</th></tr></thead><tbody>'+
+  R.rows.map(r=>{const w=r.case.startsWith('Weighted');return '<tr'+(w?' class="sel"':'')+'><td>'+(w?'<b>'+r.case+'</b>':r.case)+'</td><td class="n">'+fmtP(r.probability)+'</td><td class="n">'+(w?'<b>':'')+fmtN(r.value_ps,2)+(w?'</b>':'')+'</td><td class="n '+cl(r.upside)+'">'+fmtP(r.upside)+'</td>'+
+   '<td class="n '+cl(r.cagr_5y_eur)+'">'+(w?'<b>':'')+fmtP(r.cagr_5y_eur)+(w?'</b>':'')+'</td><td class="n '+cl(r.cagr_10y_eur)+'">'+fmtP(r.cagr_10y_eur)+'</td><td class="n '+cl(r.long_run_eur)+'">'+(r.long_run_eur==null?'<span class="mut" title="the engine values the exit with a multiple: one long-run figure for the weighted case only">—</span>':fmtP(r.long_run_eur))+'</td></tr>'}).join('')+
+  '</tbody></table></div><div class="small mut">Price for a 15%/yr 5-year return: <b>'+fmtN(R.price_for_15pct,2)+'</b>. '+
+  '<b>5y / 10y</b> = what you earn per year if the share price reaches this model&#39;s value by then. <b>Long-run</b> = what you earn per year holding forever if the company delivers exactly these cash flows (no price convergence needed). Green ≥ 15% hurdle, red &lt; 0.'+(note?'<br><b>'+note+'</b>':'')+'</div></div>';
+ return h}
+function dcfRender(){if(!window.DCF)return;const V=DCF.views;if(!DV)DV=Object.keys(V)[0];const v=V[DV];const el=document.getElementById('dcfBody');let h='';
+ h+=retTable(v.returns,DV==='user'?v.cio_note:null);
+ if(DV==='engine'){const c=v.cases[DC]||{};if(c.error){el.innerHTML='<div class="card">'+c.error+'</div>';return}
+  h+='<p class="help">Explicit forecast years, then a terminal value: next-year owner FCF '+fmtN(c.terminal&&c.terminal.fcf_next)+' growing at '+fmtP(c.terminal&&c.terminal.growth)+
+   ' with return on new capital '+fmtP(c.terminal&&c.terminal.ronic)+', discounted at '+fmtP(v.wacc)+'. The engine 5y/10y returns use an exit that blends this DCF with the company historical multiple.'+
+   (c.probability!=null?' Scenario weight '+fmtP(c.probability)+'.':'')+'</p>'+rowsTable(c.rows);el.innerHTML=h;return}
+ v.models.forEach((m,mi)=>{const c=m.cases[DC];const base=DV==='cio'?(V.user.models[mi]||{}).cases?.[DC]?.rows:null;
+  if(m.part){h+='<h3>Part: '+m.part+' — '+c.layout+' structure ('+(c.source==='bank'?'bank model: distributable earnings at the cost of equity':'operating DCF at the WACC')+')</h3>'}
+  else if(v.models.length>1)h+='<h3>'+(mi===0?'Main model':'Cross-check')+' — '+c.layout+' structure ('+(c.source==='user'?'your sheet':c.source==='broker'?'Expanse-built broker model: accounts, balances × rate spread, commissions, costs, required capital':c.source==='bank'?'Expanse-built digital-bank model: customers, credit book, deposits, rate, cost of risk, cost to serve, required equity':c.source==='holdco'?'Expanse-built holding-company model: look-through earnings by segment, reinvestment, central costs':'Expanse-built')+'), weight '+fmtP(m.weight)+'</h3>';
+  if(DV==='cio'&&mi===0)h+='<p class="help">Proposals applied: '+(v.items||[]).join('; ')+'. '+(v.parts_note||'Highlighted cells differ from your model (hover to see yours).')+'</p>';
+  h+=rowsTable(c.rows,m.part?null:base);
+  if(c.layout==='equity'||c.layout==='nav'){const t=c.terminal||{},b=c.bridge||{},w=c.wacc||{};
+   h+='<div class="grid g3" style="margin-top:10px">';
+   if(c.layout==='equity'){h+='<div class="card small"><b>Terminal value</b><br>'+(t.roe!=null?'Normalised ROE '+fmtP(t.roe)+', growth '+fmtP(t.growth)+' (Gordon on equity)':'')+
+     '<br>Present value '+fmtN(t.pv_tv)+' = <b>'+fmtP(t.share_of_ev)+'</b> of the value</div>'+
+     '<div class="card small"><b>From distributable flows to value per share</b><table class="small">'+
+     [['PV of distributable flows',b.sum_pv],['+ PV of terminal value',b.pv_tv],['Structural discount (applied)',b.structural_discount],['= Value of the flows',b.ev],['+ Excess capital / cash',b.cash],['− Other claims',b.other_claims],['= Equity value',b.equity],['÷ Shares (m)',b.shares]].filter(r=>r[1]!=null).map(r=>'<tr><td>'+r[0]+'</td><td class="n">'+(r[0].startsWith('Structural')?fmtP(r[1]):fmtN(r[1]))+'</td></tr>').join('')+
+     '<tr><td><b>= Value per share</b></td><td class="n"><b>'+fmtN(b.value_ps,2)+' '+DCF_CCY+'</b></td></tr>'+(b.residual_income_value!=null?'<tr><td class="mut">Residual-income check</td><td class="n mut">'+fmtN(b.residual_income_value)+'</td></tr>':'')+'</table></div>'}
+   else{h+='<div class="card small"><b>NAV method</b><br>Value today = NAV per share '+fmtN(b.nav_0_ps,2)+' × (1 − '+fmtP(b.value_discount)+') = <b>'+fmtN(b.value_ps,2)+' '+DCF_CCY+'</b><br>Exit at NAV × (1 − '+fmtP(t.exit_discount)+')</div>'}
+   h+='<div class="card small"><b>Discount rate: cost of equity</b><table class="small">'+[['Risk-free rate',w.rf,1],['Beta',w.beta,0],['Market return',w.market_return,1],['Cost of equity',w.cost_of_equity,1]].filter(r=>r[1]!=null).map(r=>'<tr><td>'+r[0]+'</td><td class="n">'+(r[2]?fmtP(r[1]):fmtN(r[1],2))+'</td></tr>').join('')+
+    '</table><div class="mut">No WACC: deposits, client balances and holdings are raw material for this business, not financing.</div></div></div>';return}
+  const t=c.terminal,b=c.bridge,w=c.wacc;
+  h+='<div class="grid g3" style="margin-top:10px"><div class="card small"><b>Terminal value</b><br>Final-year FCF × (1 + '+fmtP(t.growth)+') ÷ (WACC − growth) = '+fmtN(t.tv)+
+   '<br>Present value '+fmtN(t.pv_tv)+' = <b>'+fmtP(t.share_of_ev)+'</b> of enterprise value</div>'+
+   '<div class="card small"><b>From enterprise value to value per share</b><table class="small">'+
+   [['PV of yearly free cash flows',b.sum_pv],['+ PV of terminal value',b.pv_tv],['= Enterprise value',b.ev],['− Debt',b.debt],['+ Cash',b.cash],['− Other claims',b.other_claims],['= Equity value',b.equity],['÷ Diluted shares (m)',b.shares]].map(r=>'<tr><td>'+r[0]+'</td><td class="n">'+fmtN(r[1])+'</td></tr>').join('')+
+   '<tr><td><b>= Value per share</b>'+(b.to_price_ccy!==1?' (× '+fmtN(b.to_price_ccy,4)+' to price ccy)':'')+'</td><td class="n"><b>'+fmtN(b.value_ps,2)+' '+DCF_CCY+'</b></td></tr><tr><td class="mut">Price</td><td class="n mut">'+fmtN(b.price,2)+'</td></tr></table></div>'+
+   '<div class="card small"><b>Discount rate (WACC)</b><table class="small">'+
+   [['Risk-free rate',w.rf,1],['Beta',w.beta,0],['Market return',w.market_return,1],['Cost of equity',w.cost_of_equity,1],['Cost of debt (pre-tax)',w.cost_of_debt,1],['Tax',w.tax,1],['Equity weight',w.e_weight,1],['WACC',w.wacc,1]].filter(r=>r[1]!=null).map(r=>'<tr><td>'+r[0]+'</td><td class="n">'+(r[2]?fmtP(r[1]):fmtN(r[1],2))+'</td></tr>').join('')+'</table></div></div>';
+  const I=m.inputs;if(I){h+='<details class="adv"><summary>Your five cases (inputs as used, after facts and overrides)</summary>';
+   if(I.layout==='standard'){const per=I.growth_periods||[];h+='<p class="small">Starting margin '+fmtP(I.margin_y1)+' → year-'+(c.rows.year.length)+' target per case; terminal growth '+fmtP(I.terminal_growth)+'.</p><table class="small"><thead><tr><th>Case</th>'+per.map(p=>'<th class="n">growth '+(Array.isArray(p)?p.join('–'):p)+'</th>').join('')+'<th class="n">end margin</th></tr></thead><tbody>'+
+    Object.keys(I.growth).map(k=>'<tr class="'+(k===DC?'sel':'')+'"><td>'+k+'</td>'+(I.growth[k]||[]).map(x=>'<td class="n">'+fmtP(x)+'</td>').join('')+'<td class="n">'+fmtP(I.margin_end[k])+'</td></tr>').join('')+'</tbody></table>'}
+   else{h+='<table class="small"><thead><tr><th>Case</th><th>Reinvestment rate by period</th><th>ROIC by period</th></tr></thead><tbody>'+Object.keys(I.rr).map(k=>'<tr class="'+(k===DC?'sel':'')+'"><td>'+k+'</td><td>'+(I.rr[k]||[]).map(fmtP).join(' · ')+'</td><td>'+((I.roic||{})[k]||[]).map(fmtP).join(' · ')+'</td></tr>').join('')+'</tbody></table>'}
+   h+='</details>'}});
+ el.innerHTML=h}
+window.addEventListener('load',()=>{if(window.DCF)dcfRender()});
+
+/* holdings editor */
+let HMODE='edit',HIMPORT=null,HREM=new Set(),HADD=[];
+function hRemove(t,b){HREM.add(t);b.closest('tr').style.opacity=.35;b.disabled=true}
+function hAdd(){const t=document.getElementById('nT').value.trim().toUpperCase();const w=parseFloat(document.getElementById('nW').value);if(!t||isNaN(w)){alert('ticker and weight needed');return}
+ HADD.push({ticker:t,weight:w/100,sleeve:document.getElementById('nS').value,name:document.getElementById('nN').value||undefined,country:document.getElementById('nC').value||undefined,yf_symbol:document.getElementById('nY').value||undefined,price:parseFloat(document.getElementById('nP').value)||undefined});
+ const tb=document.querySelector('#htab tbody');const tr=document.createElement('tr');tr.innerHTML=`<td><b>${t}</b> <span class="small g">new</span></td><td>${document.getElementById('nS').value}</td><td class="n mut">—</td><td class="n mut">—</td><td class="n">${w.toFixed(1)} %</td><td></td><td></td>`;tb.appendChild(tr);
+ ['nT','nW','nN','nC','nY','nP'].forEach(i=>document.getElementById(i).value='')}
+function hPayload(){if(HMODE!=='edit'&&HIMPORT)return {...HIMPORT,full:true,as_of:document.getElementById('hDate').value,normalise:document.getElementById('hNorm').checked};
+ const px=t=>{const a=document.querySelector('.hpx[data-t="'+t+'"]'),b=document.querySelector('.havg[data-t="'+t+'"]');const o={};if(a&&a.value)o.price=parseFloat(a.value);if(b&&b.value)o.avg_cost=parseFloat(b.value);return o};
+ const edits=[...document.querySelectorAll('.hw')].filter(i=>!HREM.has(i.dataset.t)).map(i=>({ticker:i.dataset.t,weight:parseFloat(i.value)/100,...px(i.dataset.t)}));
+ HREM.forEach(t=>edits.push({ticker:t,op:'remove',...px(t)}));HADD.forEach(e=>edits.push(e));
+ return {edits,cash:parseFloat(document.getElementById('hCash').value)/100,as_of:document.getElementById('hDate').value,normalise:document.getElementById('hNorm').checked}}
+async function hPost(path,body){if(!TOK)await ping();let d=null;for(let i=0;i<25;i++){try{const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Expanse-Token':TOK},body:JSON.stringify(body)});d=await r.json()}catch(e){d={error:'server restarting',retry:true}}
+ if(d&&d.error&&(d.retry||d.error.includes('token'))){await new Promise(z=>setTimeout(z,1500));await ping();continue}break}return d}
+async function hPreview(){const d=await hPost('/api/holdings/preview',hPayload());const el=document.getElementById('hPrev');el.style.display='block';
+ if(d.error){el.innerHTML='<b class="b">'+esc2(d.error)+'</b>';return}
+ el.innerHTML=`<b>Preview</b> <span class="small mut">as of ${esc2(d.as_of)} · total ${(d.total*100).toFixed(1)}%</span>`+
+  (d.changes.length?'<ul>'+d.changes.map(c=>'<li>'+esc2(c)+'</li>').join('')+'</ul>':'<p class="mut">No changes.</p>')+
+  (d.warnings.concat(d.notes).map(w=>'<div class="flag w">'+esc2(w)+'</div>').join(''))+
+  (d.changes.length?`<div style="margin-top:8px">Reason (journal): <input id="hReason" placeholder="e.g. trimmed __EX_TRADE__" style="width:340px"> <button class="ok" onclick="hSave()">Save holdings</button></div>`:'')}
+async function hSave(){const b={...hPayload(),reason:document.getElementById('hReason').value||undefined};const d=await hPost('/api/holdings/save',b);
+ if(d.error){alert(d.error);return}document.getElementById('hPrev').innerHTML='<b class="g">Saved.</b> Snapshot '+esc2(d.snapshot||'')+'. Drift, performance, stress and pages are being recomputed (≈30 s); this page reloads.';setTimeout(()=>location.reload(),30000)}
+async function hParse(){HMODE='paste';hTextPreview(document.getElementById('hText').value)}
+async function hTextPreview(txt){const d=await hPost('/api/holdings/parsetext',{text:txt});if(d.error){alert(d.error);return}
+ HIMPORT={edits:d.edits,cash:d.cash};hShowParsed(d)}
+function hShowParsed(d){const el=document.getElementById('hPrev');el.style.display='block';
+ el.innerHTML='<b>Read '+d.edits.length+' positions</b>'+(d.cash!=null?' · cash '+(d.cash*100).toFixed(1)+'%':'')+
+  (d.unmatched&&d.unmatched.length?'<div class="flag w">Not recognised (fix the text and read again, or add in tab 1): '+esc2(d.unmatched.join(' · '))+'</div>':'')+
+  '<table class="small" style="margin-top:6px">'+d.edits.map(e=>'<tr><td>'+esc2(e.ticker)+'</td><td class="n">'+(e.weight*100).toFixed(1)+'%</td></tr>').join('')+'</table>'+
+  '<div style="margin-top:8px"><button onclick="hPreview()">Preview changes vs current holdings</button></div>'}
+async function hUpload(){const f=document.getElementById('hFile').files[0];if(!f){alert('choose an image');return}if(!TOK)await ping();
+ document.getElementById('hUpMsg').textContent='reading…';HMODE='img';
+ const r=await fetch('/api/holdings/upload',{method:'POST',headers:{'Content-Type':f.type||'image/png','X-Expanse-Token':TOK},body:f});const d=await r.json();
+ document.getElementById('hUpMsg').textContent=d.error?d.error:('read '+d.edits.length+' positions from '+d.file);if(d.error)return;HIMPORT={edits:d.edits,cash:d.cash};hShowParsed(d)}
+
+/* saved filters + mobile card labels */
+function filtSave(tid,q){try{localStorage.setItem('xf-filt-'+location.pathname+'#'+tid,q)}catch(e){}}
+window.addEventListener('load',()=>{
+ document.querySelectorAll('input.search').forEach(inp=>{const m=(inp.getAttribute('oninput')||'').match(/'([A-Za-z0-9_]+)'[)]/);if(!m)return;const tid=m[1];
+  const v=localStorage.getItem('xf-filt-'+location.pathname+'#'+tid);if(v){inp.value=v;filt(inp,tid)}inp.addEventListener('input',()=>filtSave(tid,inp.value))});
+ const cb=document.getElementById('bigOnly');if(cb){const k='xf-chk-'+location.pathname;if(localStorage.getItem(k)==='1'){cb.checked=true;cb.onchange()}cb.addEventListener('change',()=>localStorage.setItem(k,cb.checked?'1':'0'))}
+ document.querySelectorAll('table.sort').forEach(t=>{const hs=[...t.querySelectorAll('thead th')].map(h=>h.innerText.trim());if(hs.length<5)return;t.classList.add('cards');
+  t.querySelectorAll('tbody tr').forEach(r=>[...r.cells].forEach((c,i)=>{if(hs[i])c.dataset.l=hs[i]}))});
+ const tb=!location.hash&&localStorage.getItem('xf-tab-'+location.pathname);if(tb){const b=document.querySelector(`.tabs button[data-t="${tb}"]`);if(b)b.click()}
+ document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>localStorage.setItem('xf-tab-'+location.pathname,b.dataset.t)));
+ if(window.XP){const v=localStorage.getItem('xf-xpv');const b=v&&document.querySelector(`.seg[data-v="${v}"]`);if(b)xpView(v,b);
+  document.querySelectorAll('.seg').forEach(b=>b.addEventListener('click',()=>localStorage.setItem('xf-xpv',b.dataset.v)))}
+});
+
+let SERVE=false,JT=null,LASTRUN={},TOK='';const SRV='http://127.0.0.1:8765';
+async function ping(){try{const r=await fetch('/api/ping',{cache:'no-store'});if(r.ok){const d=await r.json();TOK=d.token||'';SERVE=true;document.documentElement.classList.add('serving');jobsPoll()}}catch(e){}}
+if(location.protocol.startsWith('http'))window.addEventListener('load',ping);
+/* opened as a file: if the dashboard server is running, switch to the live page (same page, same tab) */
+if(location.protocol==='file:'){const i=location.pathname.lastIndexOf('/ui/');if(i>=0){const rel=location.pathname.slice(i+4)+location.hash;
+ fetch(SRV+'/api/ping',{mode:'no-cors',cache:'no-store'}).then(()=>location.replace(SRV+'/'+rel)).catch(()=>{})}}
+async function act(action,extra){extra=extra||{};const agent=action.startsWith('agent_');
+ const label=(extra.ticker?extra.ticker+': ':'')+action.replace('agent_','agent: ');
+ if(agent&&!confirm('Run '+label+' with OpenCode?\\n\\nThis starts an agent job (minutes, uses model credits). Agent jobs run one at a time.'))return;
+ if(!agent&&['refresh_all','gsheet_all'].includes(action)&&!confirm(label+' — run now?'))return;
+ if(!TOK)await ping();
+ let d=null;for(let attempt=0;attempt<25;attempt++){
+  try{const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json','X-Expanse-Token':TOK},body:JSON.stringify({action,...extra})});d=await r.json()}
+  catch(e){d={error:'server restarting',retry:true}}
+  if(d&&d.error&&(d.retry||d.error.includes('token'))){if(attempt===0)efBanner('Dashboard server is updating, your click will go through in a few seconds…','');await new Promise(z=>setTimeout(z,1600));try{await ping()}catch(e){};continue}break}
+ if(!d||d.error){efBanner('Not started: '+((d&&d.error)||'no reply from the dashboard server'),'b');return null}
+ document.getElementById('jobs').classList.add('on');WATCH[d.id]={label,extra};jobsPoll();return d.id}
+let WATCH={};
+function efBanner(msg,cls){let b=document.getElementById('efBanner');if(!b){b=document.createElement('div');b.id='efBanner';b.className='efbanner';document.body.appendChild(b)}
+ b.className='efbanner '+(cls||'');b.innerHTML=esc2(msg)+' <button onclick="this.parentNode.remove()">×</button>';if(cls!=='b')setTimeout(()=>{if(b.parentNode)b.remove()},6000)}
+function jobsToggle(){document.getElementById('jobs').classList.toggle('on');jobsPoll()}
+function esc2(s){return String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
+async function jobsPoll(){if(!SERVE)return;clearTimeout(JT);try{const r=await fetch('/api/jobs',{cache:'no-store'});const d=await r.json();
+ const act=d.jobs.filter(j=>['running','queued'].includes(j.status)).length;
+ document.getElementById('jobsBtn').textContent=act?`Jobs (${act})`:'Jobs';
+ document.getElementById('jobsNote').textContent=d.agent_busy?'agent busy':'';
+ document.getElementById('jobsList').innerHTML=d.jobs.length?d.jobs.map(j=>`<div class="job"><b>${esc2(j.label)}</b> <span class="st-${j.status}">${j.status}${j.rc!=null&&j.rc!==0?' ('+j.rc+')':''}</span> <span class="small mut">${j.duration!=null?Math.round(j.duration)+'s':''} · ${esc2(j.kind)}</span>${j.args&&j.args.ticker?` · <a href="/c/${j.args.ticker}.html">open</a>`:''}<pre>${esc2((j.log||[]).join('\\n'))}</pre></div>`).join(''):'<div class="small mut">No jobs yet.</div>';
+ let reload=false;d.jobs.forEach(j=>{if(LASTRUN[j.id]&&['running','queued'].includes(LASTRUN[j.id])&&['done','failed'].includes(j.status)){
+   if(j.status==='failed'){const last=(j.log||[]).filter(x=>x&&!x.startsWith('[dashboard')).slice(-1)[0]||'';efBanner('Failed: '+j.label+' — '+last,'b');if(WATCH[j.id]&&WATCH[j.id].row)WATCH[j.id].row.style.opacity=''}
+   else{efBanner('Done: '+j.label,'g');reload=true}}
+  LASTRUN[j.id]=j.status});
+ if(reload&&!document.querySelector('.actions.on'))setTimeout(()=>location.reload(),600);
+ JT=setTimeout(jobsPoll,act?1500:8000)}catch(e){JT=setTimeout(jobsPoll,10000)}}
 function menu(el){el.closest('.actions').classList.toggle('on')}
 document.addEventListener('click',e=>{document.querySelectorAll('.more.on').forEach(a=>{if(!a.contains(e.target))a.classList.remove('on')});document.querySelectorAll('.actions.on').forEach(a=>{if(!a.contains(e.target))a.classList.remove('on')})});
 function copyCmd(s){navigator.clipboard.writeText(s);}
@@ -2468,12 +2670,16 @@ def paths_html(t: str, u: dict) -> str:
         from .unified import build_models, load_unified
         uy = load_unified(t)
         _, _, main, _ = build_models(t, uy)
+        if not hasattr(main, "paths"):          # equity / NAV models: their year-by-year drivers are in the DCF model tab
+            return ""
         z = np.array([0.0])
         A0, B0 = main.paths(z, z)
         props = [c for c in (uy.get("contrast") or []) if c.get("proposed") and c.get("cio") is not False]
         A1 = B1 = None
         if props:
             _, _, mc, _ = build_models(t, uy, [o for c in props for o in (c.get("apply") or [])])
+            if getattr(mc, "layout", None) == "sotp":       # two-part model: plot the operating (commerce) part
+                mc = next(m for _, m in mc.parts if m.layout == main.layout)
             A1, B1 = mc.paths(z, z)
         yrs = [main.base_year + i for i in range(1, main.N + 1)]
         labA, labB = ("Revenue growth", "Operating margin") if main.layout == "standard" else ("Reinvestment rate", "ROIC")

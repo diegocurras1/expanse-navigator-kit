@@ -153,6 +153,14 @@ def unified_tables(t: str, R: dict | None = None) -> dict:
         _, _, _, ms = U.build_models(t, u, ovs)
         v2 = {"label": "CIO view (your model + all proposals)", "items": [c["name"] for c in props], "models": []}
         for m, w in ms:
+            if getattr(m, "layout", None) == "sotp":       # two-part model: one table per part (each at its own rate)
+                v2["parts_note"] = ("Two-part model: value = " + " + ".join(n for n, _ in m.parts)
+                                    + "; each part is discounted at its own rate and has its own debt and cash. Highlights are not shown "
+                                    "(the parts do not line up with your one-model sheet).")
+                for n, pm in m.parts:
+                    v2["models"].append({"weight": w, "part": n, "cases": {c: model_table(pm, p) for c, p in CASES3.items()},
+                                         "inputs": inputs_table(pm)})
+                continue
             v2["models"].append({"weight": w, "cases": {c: model_table(m, p) for c, p in CASES3.items()}, "inputs": inputs_table(m)})
         v2["returns"] = returns_block(ms, drift)
         out["views"]["cio"] = v2
@@ -230,7 +238,9 @@ def engine_table(t: str) -> dict | None:
             dr = resolve_drivers(a, sc)
             p = project(a, dr)
         except Exception as e:  # noqa: BLE001
-            out["cases"][lab] = {"error": str(e)}
+            msg = (f"The engine's {a.variant} model has no year-by-year operating table (it values the company on a different basis); "
+                   "its value and returns are in the Valuation tab." if "NoneType" in str(e) else str(e))
+            out["cases"][lab] = {"error": msg}
             continue
         n = p["revenue"].shape[1]
         y0 = _base_year(a)
