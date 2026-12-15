@@ -66,10 +66,13 @@ def render_unified(t: str, R: dict, res: dict) -> str:
             L += ["", "## Assumption band (inside the one decision model)", "| Variant | Value/share | 5y EUR |", "|---|---|---|"]
             lab = {"conservative": "Conservative case", "optimistic": "Optimistic case", "cost_of_equity_plus_1pt": "Cost of equity +1 pt",
                    "no_de_rating": "No de-rating (exit at today's discount)", "no_structural_discount": "No structural discount (cost of equity only)",
-                   "beta_1_with_discount": "Beta 1.0 with the structural discount"}
+                   "beta_1_with_discount": "Beta 1.0 with the structural discount", "assumed_discount_0pct": "Assumed discount 0% (value at NAV)",
+                   "assumed_discount_15pct": "Assumed discount 15%"}
             for k, x in B.items():
                 if isinstance(x, dict) and "value_ps" in x:
                     L.append(f"| {lab.get(k, k)} | {num(x['value_ps'], 2)} | {pct(x['cagr_5y_eur'])} |")
+            if B.get("value_note"):
+                L.append(f"\n_{B['value_note']}._")
             if B.get("de_rating_note"):
                 L.append(f"\n_{B['de_rating_note']}._")
             if B.get("capital_schedule"):

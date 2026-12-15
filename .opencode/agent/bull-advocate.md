@@ -99,6 +99,10 @@ Measure each proposal with `uv run expanse ustress <T> "key=value;key=value" ...
 - **Start from `companies/<T>/sources/pack.md`** (built by `expanse sources`/`expanse pack`): key numbers, your tab,
   filing section map (file:line), pointers. Read filing *sections* by line range; never read a whole 10-K.
 - **Budget:** ≤ 25 tool calls per company per phase. Stop when more reading would not change a number or a ruling.
+- **Hard caps (2026-12-15):** one company per agent call; ≤ 40 steps in total (modeler) / ≤ 30 (analyst, red-team,
+  bull-advocate). At the cap, stop and return what you have plus the open items. No ad-hoc Python to parse filings
+  (use `expanse extract`, `pack.md` and line ranges). If the engine needs a change, stop and report it as a separate
+  coding task; do not patch `src/` inside a research phase.
 - **Measure in batches:** put all proposals for one company in ONE `expanse ustress` / `expanse stress` call
   (each quoted case is measured separately and cumulatively). Do not iterate one proposal at a time.
 - **No re-verification of facts** already in `facts.yaml` with a source, unless a number looks inconsistent.

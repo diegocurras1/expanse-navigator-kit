@@ -454,6 +454,17 @@ def cmd_outcomes(args):
             print(f"-> {r['run_dir']}")
 
 
+def cmd_check(args):
+    from .check import run
+    probs = run()
+    for lvl, msg in probs:
+        print(f"{lvl:5} {msg}")
+    n_err = sum(1 for lvl, _ in probs if lvl == "ERROR")
+    print(f"check: {n_err} errors, {len(probs) - n_err} warnings")
+    if n_err:
+        sys.exit(1)
+
+
 def cmd_screen(args):
     from .screen import run
     r = run(args.tickers or None)
@@ -821,6 +832,8 @@ def main(argv=None):
     s.add_argument("tickers", nargs="*"); s.add_argument("--sleeve", action="store_true"); s.add_argument("--dry", action="store_true")
     s.add_argument("--tree", action="store_true", help="run the older four-branch outcomes.yaml even when speculative.yaml exists")
     s.set_defaults(fn=cmd_outcomes)
+    s = sp.add_parser("check", help="pre-export consistency check (verdicts vs runs, CIO view vs decisions, method labels)")
+    s.set_defaults(fn=cmd_check)
     s = sp.add_parser("screen", help="quick screen of watchlist names without DD (light pass, not a model)")
     s.add_argument("tickers", nargs="*"); s.set_defaults(fn=cmd_screen)
     s = sp.add_parser("export", help="machine-readable snapshot for the Muse app -> muse-investing/data/expanse (push)")

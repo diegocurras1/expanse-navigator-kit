@@ -1276,6 +1276,10 @@ def _equity_band(t: str, u: dict, main, models, price, drift) -> dict:
                                 "exit_discount": cur, "note": f"exit at today's level ({cur:+.1%}) instead of the assumed discount"}
         band["de_rating_note"] = (f"The 5y return includes a de-rating from today's {(-cur):+.1%} premium/discount to the assumed "
                                   f"{float(main.value(z, z)['exit_discount'][0]):.1%} exit discount")
+        band["value_note"] = ("NAV method: value today = NAV x (1 - assumed discount), so scenario, growth and cost-of-equity variants "
+                              "move only the return; the assumed-discount variants move the value")
+        for dsc in (0.0, 0.15):
+            band[f"assumed_discount_{int(dsc * 100)}pct"] = meas([{"key": "value_discount", "value": dsc}])
     if main.method == "holdco_de":
         band["no_structural_discount"] = meas([{"key": "structural_discount", "value": 0.0}])
         band["beta_1_with_discount"] = meas([{"key": "wacc.beta", "value": 1.0}])

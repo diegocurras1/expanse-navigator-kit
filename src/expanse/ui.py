@@ -2632,11 +2632,13 @@ def dcf_tab(t: str, u: dict | None, out: Path | None = None) -> str | None:
     if band:
         lab = {"conservative": "Conservative case", "optimistic": "Optimistic case", "cost_of_equity_plus_1pt": "Cost of equity +1 pt",
                "no_de_rating": "No de-rating (exit at today's discount)", "no_structural_discount": "No structural discount",
-               "beta_1_with_discount": "Beta 1.0 with the structural discount"}
+               "beta_1_with_discount": "Beta 1.0 with the structural discount", "assumed_discount_0pct": "Assumed discount 0% (value at NAV)",
+                   "assumed_discount_15pct": "Assumed discount 15%"}
         rws = "".join(f"<tr><td>{esc(lab.get(k, k))}</td><td class='n'>{nm(x.get('value_ps'), 2)}</td>{td_ret(x.get('cagr_5y_eur'))}</tr>"
                       for k, x in band.items() if isinstance(x, dict) and "value_ps" in x)
         btab = ("<div class='card small'><b>Assumption band (inside the one decision model)</b><table class='small'><thead><tr><th>Variant</th>"
                 "<th class='n'>Value / share</th><th class='n'>5y / yr</th></tr></thead><tbody>" + rws + "</tbody></table>"
+                + (f"<div class='mut'>{esc(band['value_note'])}.</div>" if band.get("value_note") else "")
                 + (f"<div class='mut'>{esc(band['de_rating_note'])}.</div>" if band.get("de_rating_note") else "")
                 + (f"<div class='mut'>{esc(band['capital_schedule']['note'])}.</div>" if band.get("capital_schedule") else "") + "</div>")
     intro = ("One decision model fitted to the business (" + esc(meth or "") + "), year by year, with an assumption band. The <b>Engine</b> is a "

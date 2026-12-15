@@ -92,6 +92,18 @@ uv run pytest                         # engine tests
 - Each rerun needs a change log separating: new facts, price moves, modelling corrections, changed
   assumptions, unchanged assumptions.
 
+## Session discipline (2026-12-15)
+- **One session = one job** (`/refresh T…`, `/dd T…`, `/earnings T Qx-YYYY`, `/fixes`, `/review`). Then `/wrapup`, and
+  close the session. Long sessions re-read their whole history every step; that made one session cost ~220M tokens in 3 days.
+- **Start every session by reading `portfolio/state.md`.** It is the hand-off: open fixes, pending decisions, blocked
+  items, data requests, next jobs. Do not rebuild context from old runs or the journal unless the job needs it.
+- **End every session with `/wrapup`.** It updates `state.md`, runs tests and `expanse check`, commits and pushes,
+  rebuilds the dashboard, republishes Navigator and exports to Muse.
+- **Subagents:** one company per call, with the step caps in the agent files. Engine changes are separate coding tasks,
+  not done inside a research phase.
+- **Muse findings** go into `state.md` → "Open fixes" (file, type: bug | label | judgement) and are handled by `/fixes`:
+  bugs and labels fixed and measured, judgement items proposed to the user (never changed in his model).
+
 ## Writing to the repo
 - New company: copy `companies/_TEMPLATE/` to `companies/<TICKER>/`.
 - Never overwrite a prior run. Runs are dated folders. Update `thesis.md` with a dated entry.
