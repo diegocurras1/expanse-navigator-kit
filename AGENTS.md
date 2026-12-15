@@ -101,8 +101,14 @@ uv run pytest                         # engine tests
   rebuilds the dashboard, republishes Navigator and exports to Muse.
 - **Subagents:** one company per call, with the step caps in the agent files. Engine changes are separate coding tasks,
   not done inside a research phase.
+- **Changing your model (2026-12-15):** his model changes only when he asks in a session ("apply X to ACME"). Then
+  apply it at once as an `overrides:` entry (`reason: "accepted proposal: <name>"`, `ruling: "the user <date>: …"`), mark the
+  contrast item `proposed: false, accepted: <date>`, rerun, report the measured effect and add a journal line. A rejection
+  is `proposed: false, rejected: <date>`. There is no decision inbox. CIO proposals live in the CIO view (read-only).
+- **Keep proposals few:** at most 5 per name, each ≥ 0.5pt on the 5y return or a clear sheet error. Smaller items are
+  `contrast:` (measured, not proposed). Rule-level items (one change for every name) are listed once in `state.md`.
 - **Muse findings** go into `state.md` → "Open fixes" (file, type: bug | label | judgement) and are handled by `/fixes`:
-  bugs and labels fixed and measured, judgement items proposed to the user (never changed in his model).
+  bugs and labels fixed and measured, judgement items proposed to the user (applied only when he asks).
 
 ## Writing to the repo
 - New company: copy `companies/_TEMPLATE/` to `companies/<TICKER>/`.

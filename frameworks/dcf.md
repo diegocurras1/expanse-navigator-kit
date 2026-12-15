@@ -39,7 +39,7 @@ sheet's share price to <1% (all 58 tabs match to 0.0000% on 2026-12-02). A tab t
   standing instruction (2026-12-02): correct stale numbers and sheet mistakes as facts, and override a judgement input
   when it clearly does not make sense against the evidence** (e.g. SBC dropping out of costs, terminal margins far above
   any history). Every override is reported to the user. **If unsure, your input stays, and the change is proposed to the user as
-  a `contrast:` item with `proposed: true`** (listed under "Proposed changes for the user" in the report) so the user can change the user's mind.
+  a `contrast:` item with `proposed: true`** (the CIO view; listed under "CIO proposals" in the report). It becomes an override only when he asks for it in a session.
 - `contrast:` holds the Expanse evidence that disagrees with your inputs. The engine measures the value and return
   impact of each item but **does not apply it**. This is how the two models are contrasted honestly without silently
   replacing your judgement.

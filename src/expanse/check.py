@@ -4,7 +4,7 @@
 
 Checks per name (holdings + researched watchlist), against the LATEST run:
   (verdict numbers are not parsed: the export headline is generated from the latest run, the written verdict is shown with its date)
-  - CIO view vs your decisions: an item he rejected (decisions.yaml) that is still applied -> ERROR
+  - CIO view vs your rulings: an item marked `rejected:` in unified.yaml that is still applied -> ERROR
   - thesis text saying "no CIO view" while a CIO view exists (or the reverse) -> WARN
   - method label: valuation_method in results.json vs unified.yaml main/main_source (equity|nav|sotp) -> ERROR if they differ
   - engine values: the run carries price_reporting_ccy when reporting != price currency -> WARN if missing
@@ -55,15 +55,14 @@ def check_one(t: str) -> list[tuple[str, str]]:
         out.append(("ERROR", f"{t}: unified.yaml main={main} but the run's valuation_method is {vm}"))
     if main == "nav" and vm != exp:
         out.append(("ERROR", f"{t}: NAV model but valuation_method {vm}"))
-    # CIO view vs decisions
-    dec = {}
-    dp = cd / "decisions.yaml"
-    if dp.exists():
-        dec = {d["name"]: d.get("decision") for d in (yaml.safe_load(dp.read_text()) or {}).get("decisions") or []}
+    # CIO view vs rejected items (rejected: <date> in unified.yaml)
+    rej = {c.get("name") for c in u.get("contrast") or [] if c.get("rejected")}
     cio = r.get("cio_view") or {}
     for it in cio.get("items") or []:
-        if dec.get(it) == "rejected":
+        if it in rej:
             out.append(("ERROR", f"{t}: CIO view still applies '{it}', which the user rejected"))
+    if (cd / "decisions.yaml").exists():
+        out.append(("ERROR", f"{t}: decisions.yaml exists (inbox retired 2026-12-15): fold it into unified.yaml"))
     # thesis text vs CIO existence
     th = (cd / "thesis.md").read_text() if (cd / "thesis.md").exists() else ""
     head = th[:4000]

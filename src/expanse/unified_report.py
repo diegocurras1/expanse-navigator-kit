@@ -170,11 +170,11 @@ def render_unified(t: str, R: dict, res: dict) -> str:
                 L.append(f"| {c['name']} **(accepted by the user {c.get('decided') or ''}: now an override, in the base)** | {c.get('user')} | "
                          f"{c.get('expanse')} | — | — | {c.get('evidence')} |")
                 continue
-            L.append(f"| {c['name']}{' **(proposed to the user)**' if c.get('proposed') else ''} | {c.get('user')} | {c.get('expanse')} | {pct(c['value_change'])} | "
+            L.append(f"| {c['name']}{' **(CIO proposal)**' if c.get('proposed') else (' (rejected by the user ' + str(c.get('decided')) + ')' if c.get('decision') == 'rejected' else '')} | {c.get('user')} | {c.get('expanse')} | {pct(c['value_change'])} | "
                      f"{pct(c['cagr_5y_eur'])} ({c['delta_5y_pts']:+.1f} pts) | {c.get('evidence')} |")
         props = [c for c in res["contrast"] if c.get("proposed") and "error" not in c]
         if props:
-            L += ["", "## Proposed changes for the user (unclear cases: the user's input stays unless the user agrees)"]
+            L += ["", "## CIO proposals (in the CIO view, not in your model; adopted only when he asks in a session)"]
             for c in props:
                 L.append(f"- **{c['name']}**: {c.get('expanse')} — value {pct(c['value_change'])}, 5y {c['delta_5y_pts']:+.1f} pts.")
     L += ["", "## Sensitivities (main model, Base unless stated; value per share)"]

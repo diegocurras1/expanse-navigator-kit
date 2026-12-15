@@ -67,7 +67,7 @@ def roll(arr: np.ndarray, k: int) -> np.ndarray:
 
 def load_unified(t: str) -> dict:
     u = load_yaml(company_dir(t) / "unified.yaml")
-    return merge_decisions(t, _drop_withdrawn(u))
+    return _drop_withdrawn(u)
 
 
 def _drop_withdrawn(u: dict) -> dict:
@@ -75,33 +75,6 @@ def _drop_withdrawn(u: dict) -> dict:
     for c in (u or {}).get("contrast") or []:
         if c.get("withdrawn"):
             c["proposed"] = False
-    return u
-
-
-def merge_decisions(t: str, u: dict) -> dict:
-    """your accept/reject decisions on proposed items (companies/<T>/decisions.yaml, written by the UI inbox or
-    `expanse decide`). accepted -> the item's `apply` becomes overrides (ruling = your decision) and the item is
-    no longer a proposal; rejected -> stays as contrast (measured, not applied), not proposed."""
-    p = company_dir(t) / "decisions.yaml"
-    if not p.exists() or not u:
-        return u
-    dec = {d["name"]: d for d in (load_yaml(p) or {}).get("decisions") or []}
-    ovs = list(u.get("overrides") or [])
-    for c in u.get("contrast") or []:
-        d = dec.get(c.get("name"))
-        if not d:
-            continue
-        c["decision"] = d["decision"]
-        c["decided"] = str(d.get("date"))
-        if d["decision"] == "accepted":
-            for a in c.get("apply") or []:
-                ovs.append({**a, "source": c.get("evidence") or "contrast item", "reason": f"accepted proposal: {c.get('name')}",
-                            "ruling": f"the user accepted {d.get('date')} (decisions.yaml)" + (f": {d['note']}" if d.get("note") else "")})
-            c["proposed"] = False
-            c["accepted"] = True
-        elif d["decision"] == "rejected":
-            c["proposed"] = False
-    u["overrides"] = ovs
     return u
 
 
@@ -939,14 +912,15 @@ def contrast_impacts(t: str, u: dict, base_models) -> list[dict]:
     w0 = _weighted(base_models, price, drift)
     for c in u.get("contrast") or []:
         if c.get("accepted"):
-            out.append({**{k: c.get(k) for k in ("name", "user", "expanse", "evidence", "proposed", "decision", "decided")},
-                        "value_change": None, "delta_5y_pts": None, "note": "accepted by the user: now an override (in the base)"})
+            out.append({**{k: c.get(k) for k in ("name", "user", "expanse", "evidence", "proposed")}, "decided": str(c["accepted"]),
+                        "decision": "accepted", "value_change": None, "delta_5y_pts": None, "note": "accepted by the user: now an override (in the base)"})
             continue
         try:
             _, _, _, ms = build_models(t, u, c.get("apply") or [])
             w1 = _weighted(ms, price, drift)
-            out.append({**{k: c.get(k) for k in ("name", "user", "expanse", "evidence", "proposed", "decision", "decided",
+            out.append({**{k: c.get(k) for k in ("name", "user", "expanse", "evidence", "proposed",
                                                   "cio", "valid_as_of", "withdrawn", "note", "refreshed")},
+                        **({"decision": "rejected", "decided": str(c["rejected"])} if c.get("rejected") else {}),
                         "value_change": w1["value_today"] / w0["value_today"] - 1,
                         "value_ps": w1["value_today"], "cagr_5y_eur": w1["cagr_5y_eur"],
                         "delta_5y_pts": 100 * (w1["cagr_5y_eur"] - w0["cagr_5y_eur"])})
@@ -1130,8 +1104,8 @@ def run_unified(t: str, mc: bool = True) -> dict:
         r = m.value(z, z)
         per_model.append({"model": m.layout, "source": m.source, "weight": w,
                           "base_value_ps": _f(r["value_ps"][0]), "wacc": m.W1, "tgr": m.tgr,
-                          "share_value_after_y20": _f((r["pv"][0, 20:].sum() + r["pv_tv"][0]) / r["ev"][0]),
-                          "pv_tv_share": _f(r["pv_tv"][0] / r["ev"][0]),
+                          "share_value_after_y20": _f((r["pv"][0, 20:].sum() + r["pv_tv"][0]) / r["ev"][0]) if "pv" in r else None,
+                          "pv_tv_share": _f(r["pv_tv"][0] / r["ev"][0]) if "pv" in r else None,
                           "implied_irr_base": _f(m.implied_irr(0.0, 0.0))})
     grids = _grid_standard(main) if main.layout == "standard" else _grid_serial(main)
     flags = _flags(t, main, models, u, d_raw, None)
@@ -1157,7 +1131,7 @@ def run_unified(t: str, mc: bool = True) -> dict:
     # construction: proposals are written as alternatives to each other only when marked `proposed: true` once)
     cio = None
     # proposals marked `cio: false` are alternatives to another proposal (shown, not stacked)
-    props = [c for c in (u.get("contrast") or []) if c.get("proposed") and c.get("cio", True)]
+    props = [c for c in (u.get("contrast") or []) if c.get("proposed") and c.get("cio") is not False]
     if props:
         try:
             ovs = [o for c in props for o in (c.get("apply") or [])]

@@ -67,7 +67,8 @@ your own model structures are the decision model (`frameworks/dcf.md` §0).
    `main_source: expanse`; then `unified <T>`. Check serial inputs with `uv run expanse serial-check <T>`.
 6. **Overrides:** your standing instruction is to correct stale numbers and sheet mistakes as facts, and to override
    a judgement input only when it clearly contradicts the evidence (with source, reason and `ruling:`). Report every override.
-   When unclear, keep your input and add the change as a `contrast:` item with `proposed: true`.
+   When unclear, keep your input and add the change as a `contrast:` item with `proposed: true` (CIO view; at most 5 per
+   name, each ≥ 0.5pt 5y). When the user asks in the session to apply one, follow AGENTS.md "Changing your model".
 
 ## Expanse engine workflow (cross-check / fallback)
 1. Read `companies/<T>/research.md`, `quality.yaml`, `sources/manifest.json`, the latest

@@ -5,7 +5,7 @@
 
 Pages: Portfolio (sleeve / sector / industry / driver groupings, exposures, ranking with the three views), Watchlist,
 Company pages (Valuation: three views, scenarios, path charts, bridge, overrides / proposals / contrast, sensitivities,
-flags; Quality; Research; Thesis & monitors; Files), Quality matrix, Decisions inbox, Data freshness, Reports & journal.
+flags; Quality; Research; Thesis & monitors; Files), Quality matrix, CIO proposals (read-only), Data freshness, Reports & journal.
 Everything is read from files the engine and agents already write; the build takes well under a second.
 """
 from __future__ import annotations
@@ -256,217 +256,8 @@ body.reader .srvonly,body.reader .actions,body.reader .colbar .rst{display:none!
 """
 
 JS = """
-function decideAll(t,names,btn){if(!names.length)return;const NL=String.fromCharCode(10);const note=prompt('Accept all '+names.length+' proposals for '+t+'?'+NL+NL+'- '+names.join(NL+'- ')+NL+NL+'They become overrides of your inputs (alternatives excluded) and the model reruns once. Optional note:','');
- if(note===null)return;const card=btn?btn.closest('.card'):null;if(card)card.style.opacity=.5;
- act('decide_many',{ticker:t,names:names,decision:'accepted',note:note||undefined}).then(id=>{if(!id){if(card)card.style.opacity=''}else if(WATCH[id])WATCH[id].row=card})}
-
-/* column chips (show / hide, remembered) + drag-to-reorder rows (remembered) for .colsel tables */
-const COL_DEFAULT_OFF={hold:['Name','the user LR','CIO LR','Model','Price'],wl:['the user LR','CIO LR','Model']};
-function colInit(){document.querySelectorAll('table.colsel').forEach(t=>{const id=t.id;const bar=document.querySelector(`.colbar[data-for="${id}"]`);if(!bar)return;
- const hs=[...t.tHead.rows[0].cells].map(c=>c.textContent.trim());const key='xf-cols-'+location.pathname+'#'+id;
- let off;try{off=JSON.parse(localStorage.getItem(key))}catch(e){off=null}if(!Array.isArray(off))off=COL_DEFAULT_OFF[id]||[];
- const apply=()=>{hs.forEach((h,i)=>{const hide=off.includes(h);[...t.rows].forEach(r=>{if(r.cells[i])r.cells[i].style.display=hide?'none':''})});
-  bar.innerHTML='<span class="small mut">Columns:</span> '+hs.map((h,i)=>h&&h!=='Ticker'?`<span class="chip ${off.includes(h)?'off':''}" data-i="${i}">${h.replace(/</g,'&lt;')}${off.includes(h)?' +':' ×'}</span>`:'').join('')+
-   ` <span class="chip rst" title="reset columns and row order">reset</span> <span class="small mut" style="margin-left:6px">drag rows to reorder</span>`;
-  bar.querySelectorAll('.chip[data-i]').forEach(c=>c.onclick=()=>{const h=hs[+c.dataset.i];off=off.includes(h)?off.filter(x=>x!==h):[...off,h];localStorage.setItem(key,JSON.stringify(off));apply()});
-  bar.querySelector('.rst').onclick=()=>{localStorage.removeItem(key);localStorage.removeItem('xf-rows-'+location.pathname+'#'+id);location.reload()}};
- apply();rowDrag(t)})}
-function rowDrag(t){const tb=t.tBodies[0];if(!tb)return;const key='xf-rows-'+location.pathname+'#'+t.id;const tk=r=>(r.cells[0]&&r.cells[0].textContent.trim())||'';
- try{const ord=JSON.parse(localStorage.getItem(key)||'null');if(Array.isArray(ord)){const m={};[...tb.rows].forEach(r=>m[tk(r)]=r);ord.forEach(k=>{if(m[k])tb.appendChild(m[k])});[...tb.rows].forEach(r=>{if(!ord.includes(tk(r)))tb.appendChild(r)})}}catch(e){}
- let drag=null;[...tb.rows].forEach(r=>{r.draggable=true;r.classList.add('drg');
-  r.addEventListener('dragstart',e=>{drag=r;r.classList.add('dragging');e.dataTransfer.effectAllowed='move'});
-  r.addEventListener('dragend',()=>{r.classList.remove('dragging');drag=null;localStorage.setItem(key,JSON.stringify([...tb.rows].map(tk)))});
-  r.addEventListener('dragover',e=>{e.preventDefault();if(!drag||drag===r)return;const b=r.getBoundingClientRect();tb.insertBefore(drag,(e.clientY-b.top)>b.height/2?r.nextSibling:r)})});
- t.querySelectorAll('th').forEach(th=>th.addEventListener('click',()=>localStorage.removeItem(key)))}
-window.addEventListener('load',colInit);
-
-/* company price chart */
-let PCR='1Y';
-function pcRange(k,b){PCR=k;document.querySelectorAll('.pchart .seg').forEach(x=>x.classList.toggle('on',x===b));pcDraw()}
-function pcDraw(){if(!window.PC)return;const S=PC.s;const end=new Date(S[S.length-1][0]);let st=new Date(end);
- const mo={'1M':1,'3M':3,'6M':6,'1Y':12,'3Y':36,'5Y':60}[PCR];if(PCR==='YTD')st=new Date(end.getFullYear(),0,1);else st.setMonth(st.getMonth()-mo);
- const pts=S.filter(p=>new Date(p[0])>=st);if(pts.length<2)return;const ys=pts.map(p=>p[1]);
- const refs=[PC.bz,PC.val].filter(x=>x!=null&&isFinite(x));let lo=Math.min(...ys),hi=Math.max(...ys);
- refs.forEach(r=>{if(r<hi*1.6&&r>lo*0.5){lo=Math.min(lo,r);hi=Math.max(hi,r)}});const pad=(hi-lo)*0.08||1;lo-=pad;hi+=pad;
- const W=1000,H=260,L=8,R=60,T=10,B=24,x=i=>L+(W-L-R)*i/(pts.length-1),y=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo));
- const up=ys[ys.length-1]>=ys[0];const col=up?'var(--good)':'var(--bad)';
- let d='M'+pts.map((p,i)=>x(i).toFixed(1)+','+y(p[1]).toFixed(1)).join(' L');
- let h=`<defs><linearGradient id="pcg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${up?'#22c55e':'#f2555a'}" stop-opacity=".28"/><stop offset="1" stop-color="${up?'#22c55e':'#f2555a'}" stop-opacity="0"/></linearGradient></defs>`;
- for(let k=0;k<=4;k++){const v=lo+(hi-lo)*k/4;h+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${W-R+6}" y="${y(v)+4}">${v.toFixed(v<100?2:0)}</text>`}
- h+=`<path d="${d} L${x(pts.length-1)},${H-B} L${x(0)},${H-B} Z" fill="url(#pcg)"/><path d="${d}" fill="none" stroke="${col}" stroke-width="2"/>`;
- const lab=[];if(PC.bz!=null&&PC.bz>lo&&PC.bz<hi){h+=`<line x1="${L}" x2="${W-R}" y1="${y(PC.bz)}" y2="${y(PC.bz)}" stroke="var(--acc)" stroke-dasharray="5 5"/>`;lab.push('<span style="color:var(--acc)">- - buy below for 15%: '+PC.bz.toFixed(2)+'</span>')}
- if(PC.val!=null&&PC.val>lo&&PC.val<hi){h+=`<line x1="${L}" x2="${W-R}" y1="${y(PC.val)}" y2="${y(PC.val)}" stroke="var(--cio)" stroke-dasharray="2 4"/>`;lab.push('<span style="color:var(--cio)">··· model value: '+PC.val.toFixed(2)+'</span>')}
- const n=pts.length,ticks=[0,Math.floor(n/3),Math.floor(2*n/3),n-1];ticks.forEach(i=>{h+=`<text x="${x(i)-(i===n-1?50:0)}" y="${H-6}">${pts[i][0]}</text>`});
- h+=`<rect id="pcHov" x="0" y="0" width="${W}" height="${H}" fill="transparent"/><line id="pcX" y1="${T}" y2="${H-B}" stroke="var(--mut)" stroke-dasharray="3 3" style="display:none"/><circle id="pcDot" r="4" fill="${col}" style="display:none"/>`;
- const svg=document.getElementById('pcSvg');svg.innerHTML=h;
- const chg=ys[ys.length-1]/ys[0]-1;document.getElementById('pcChg').innerHTML=`<b class="${chg>=0?'g':'b'}">${chg>=0?'+':''}${(chg*100).toFixed(1)}%</b> <span class="mut">${PCR} · ${pts[0][0]} → ${pts[n-1][0]}</span>`;
- document.getElementById('pcLeg').innerHTML=lab.join(' &nbsp; ')+(lab.length?' &nbsp; ':'')+'price in '+PC.ccy+' (as quoted; daily last 12 months, weekly before)';
- svg.onmousemove=e=>{const bb=svg.getBoundingClientRect();const fx=(e.clientX-bb.left)/bb.width*W;let i=Math.round((fx-L)/(W-L-R)*(n-1));i=Math.max(0,Math.min(n-1,i));
-  const X=document.getElementById('pcX'),D=document.getElementById('pcDot');X.setAttribute('x1',x(i));X.setAttribute('x2',x(i));X.style.display='';D.setAttribute('cx',x(i));D.setAttribute('cy',y(pts[i][1]));D.style.display='';
-  document.getElementById('pcChg').innerHTML=`<b>${pts[i][1].toFixed(2)}</b> <span class="mut">${pts[i][0]} · ${((pts[i][1]/ys[0]-1)*100).toFixed(1)}% vs range start</span>`};
- const head=document.getElementById('pcChg').innerHTML;svg.onmouseleave=()=>{document.getElementById('pcX').style.display='none';document.getElementById('pcDot').style.display='none';
-  const c2=ys[ys.length-1]/ys[0]-1;document.getElementById('pcChg').innerHTML=`<b class="${c2>=0?'g':'b'}">${c2>=0?'+':''}${(c2*100).toFixed(1)}%</b> <span class="mut">${PCR} · ${pts[0][0]} → ${pts[n-1][0]}</span>`}}
-window.addEventListener('load',()=>{if(window.PC)pcDraw()});
-
-/* DCF tab */
-let DV=null,DC='Base';
-function fmtN(x,k){if(x==null||isNaN(x))return '—';const a=Math.abs(x);return a>=1e5?Math.round(x).toLocaleString('en-US'):a>=100?x.toLocaleString('en-US',{maximumFractionDigits:0}):x.toLocaleString('en-US',{maximumFractionDigits:k??1})}
-function fmtP(x){return x==null||isNaN(x)?'—':(x*100).toFixed(1)+'%'}
-function dcfView(v,b){DV=v;document.querySelectorAll('.segs [data-v]').forEach(x=>x.classList.toggle('on',x===b));dcfRender()}
-function dcfCase(c,b){DC=c;document.querySelectorAll('.segs [data-c]').forEach(x=>x.classList.toggle('on',x===b));dcfRender()}
-const LAB={revenue:'Revenue',growth:'Growth',margin:'Operating margin',ebit:'Operating profit (EBIT)',tax_rate:'Tax rate',nopat:'After-tax operating profit (NOPAT)',
- da:'D&A (added back)',capex:'Capex',nwc:'Change in working capital',fcf:'Free cash flow',discount_factor:'Discount factor',pv:'Present value',
- reinvestment_rate:'Reinvestment rate',roic:'Return on invested capital',reinvestment:'Reinvestment',wacc_path:'Discount rate (WACC)',
- ebit_margin:'Operating margin',maint_capex:'Maintenance capex',growth_capex:'Growth capex',acquisitions:'Acquisitions',d_nwc:'Change in working capital',
- sbc:'Stock-based comp.',variant_reinvestment:'Credit book / other reinvestment',owner_fcf:'Owner free cash flow',shares:'Diluted shares',fcf_ps:'FCF per share'};
-const PCT=new Set(['growth','margin','tax_rate','reinvestment_rate','roic','wacc_path','ebit_margin','policy_rate','credit_yield','cost_of_risk','cet1_target','roe','efficiency_ratio','pretax_margin','accounts_growth','nav_growth']);
-Object.assign(LAB,{customers:'Customers (m)',credit_book:'Credit book',deposits:'Deposits & funding',policy_rate:'Policy rate',credit_yield:'Credit yield',
- funding_cost:'Funding cost',credit_losses:'Credit losses',cost_of_risk:'Cost of risk',operating_costs:'Operating costs',pretax:'Pretax profit',sbc:'Stock-based pay',
- net_income:'Net income',rwa:'Risk-weighted assets',cet1_target:'CET1 target',required_equity:'Required equity',roe:'Return on equity',efficiency_ratio:'Efficiency ratio',
- distributable:'Distributable to shareholders',accounts_growth:'Account growth',interest_earning_assets:'Interest-earning assets',net_interest_income:'Net interest income',
- commissions:'Commissions',pretax_margin:'Pretax margin',capital_retained:'Regulatory capital retained',margin_loans:'Margin loans',credits:'Client cash',
- segment_earnings:'Segment earnings',central_costs:'Central costs',corporate_interest:'Corporate interest',preferred_dividends:'Preferred dividends',
- distributable_earnings:'Distributable earnings',retained:'Retained for growth',gross_assets:'Gross assets',income_received:'Dividends & cash received',
- holdco_costs:'Holding costs',tax_leakage:'Tax leakage',dividend_paid:'Dividend paid',nav:'Net asset value',nav_ps:'NAV per share',dividend_ps:'Dividend per share',nav_growth:'NAV growth'});
-function rowsTable(rows,base){const ys=rows.year;const keys=Object.keys(rows).filter(k=>k!=='year');
- let h='<div class="tw"><table class="small dcf"><thead><tr><th>Year</th>'+ys.map(y=>'<th class="n">'+y+'</th>').join('')+'</tr></thead><tbody>';
- keys.forEach(k=>{h+='<tr><td><b>'+(LAB[k]||k)+'</b></td>'+rows[k].map((x,i)=>{const b=base&&base[k]?base[k][i]:null;const ch=b!=null&&x!=null&&Math.abs(x-b)>Math.max(1e-6,Math.abs(b)*1e-4);
-  return '<td class="n'+(ch?' chg':'')+'"'+(ch?' title="your model: '+(PCT.has(k)?fmtP(b):fmtN(b,k==='discount_factor'?3:1))+'"':'')+'>'+(PCT.has(k)?fmtP(x):fmtN(x,k==='discount_factor'?3:1))+'</td>'}).join('')+'</tr>'});
- return h+'</tbody></table></div>'}
-function retTable(R,note){if(!R||!R.rows)return '';const cl=x=>x==null?'':(x>=0.15?'g':x<0?'b':'');
- let h='<div class="card small rets"><b>Expected value and returns (this view)</b> <span class="mut">price '+fmtN(R.price,2)+' '+DCF_CCY+'</span>'+
-  '<div class="tw"><table class="small"><thead><tr><th>Case</th><th class="n" title="scenario weight">Weight</th><th class="n" title="model value per share today">Value / share</th><th class="n" title="value ÷ price − 1">Upside</th>'+
-  '<th class="n" title="yearly return over 5 years if the price reaches the model value in year 5 (FCF per share received meanwhile), in EUR">5y return / yr</th>'+
-  '<th class="n" title="same over 10 years">10y return / yr</th><th class="n" title="yearly return if you buy today, hold forever and the company delivers exactly this model: the discount rate at which value = price">Long-run return / yr</th></tr></thead><tbody>'+
-  R.rows.map(r=>{const w=r.case.startsWith('Weighted');return '<tr'+(w?' class="sel"':'')+'><td>'+(w?'<b>'+r.case+'</b>':r.case)+'</td><td class="n">'+fmtP(r.probability)+'</td><td class="n">'+(w?'<b>':'')+fmtN(r.value_ps,2)+(w?'</b>':'')+'</td><td class="n '+cl(r.upside)+'">'+fmtP(r.upside)+'</td>'+
-   '<td class="n '+cl(r.cagr_5y_eur)+'">'+(w?'<b>':'')+fmtP(r.cagr_5y_eur)+(w?'</b>':'')+'</td><td class="n '+cl(r.cagr_10y_eur)+'">'+fmtP(r.cagr_10y_eur)+'</td><td class="n '+cl(r.long_run_eur)+'">'+(r.long_run_eur==null?'<span class="mut" title="the engine values the exit with a multiple: one long-run figure for the weighted case only">—</span>':fmtP(r.long_run_eur))+'</td></tr>'}).join('')+
-  '</tbody></table></div><div class="small mut">Price for a 15%/yr 5-year return: <b>'+fmtN(R.price_for_15pct,2)+'</b>. '+
-  '<b>5y / 10y</b> = what you earn per year if the share price reaches this model&#39;s value by then. <b>Long-run</b> = what you earn per year holding forever if the company delivers exactly these cash flows (no price convergence needed). Green ≥ 15% hurdle, red &lt; 0.'+(note?'<br><b>'+note+'</b>':'')+'</div></div>';
- return h}
-function dcfRender(){if(!window.DCF)return;const V=DCF.views;if(!DV)DV=Object.keys(V)[0];const v=V[DV];const el=document.getElementById('dcfBody');let h='';
- h+=retTable(v.returns,DV==='user'?v.cio_note:null);
- if(DV==='engine'){const c=v.cases[DC]||{};if(c.error){el.innerHTML='<div class="card">'+c.error+'</div>';return}
-  h+='<p class="help">Explicit forecast years, then a terminal value: next-year owner FCF '+fmtN(c.terminal&&c.terminal.fcf_next)+' growing at '+fmtP(c.terminal&&c.terminal.growth)+
-   ' with return on new capital '+fmtP(c.terminal&&c.terminal.ronic)+', discounted at '+fmtP(v.wacc)+'. The engine 5y/10y returns use an exit that blends this DCF with the company historical multiple.'+
-   (c.probability!=null?' Scenario weight '+fmtP(c.probability)+'.':'')+'</p>'+rowsTable(c.rows);el.innerHTML=h;return}
- v.models.forEach((m,mi)=>{const c=m.cases[DC];const base=DV==='cio'?(V.user.models[mi]||{}).cases?.[DC]?.rows:null;
-  if(v.models.length>1)h+='<h3>'+(mi===0?'Main model':'Cross-check')+' — '+c.layout+' structure ('+(c.source==='user'?'your sheet':c.source==='broker'?'Expanse-built broker model: accounts, balances × rate spread, commissions, costs, required capital':c.source==='bank'?'Expanse-built digital-bank model: customers, credit book, deposits, rate, cost of risk, cost to serve, required equity':c.source==='holdco'?'Expanse-built holding-company model: look-through earnings by segment, reinvestment, central costs':'Expanse-built')+'), weight '+fmtP(m.weight)+'</h3>';
-  if(DV==='cio'&&mi===0)h+='<p class="help">Proposals applied: '+(v.items||[]).join('; ')+'. Highlighted cells differ from your model (hover to see yours).</p>';
-  h+=rowsTable(c.rows,base);
-  if(c.layout==='equity'||c.layout==='nav'){const t=c.terminal||{},b=c.bridge||{},w=c.wacc||{};
-   h+='<div class="grid g3" style="margin-top:10px">';
-   if(c.layout==='equity'){h+='<div class="card small"><b>Terminal value</b><br>'+(t.roe!=null?'Normalised ROE '+fmtP(t.roe)+', growth '+fmtP(t.growth)+' (Gordon on equity)':'')+
-     '<br>Present value '+fmtN(t.pv_tv)+' = <b>'+fmtP(t.share_of_ev)+'</b> of the value</div>'+
-     '<div class="card small"><b>From distributable flows to value per share</b><table class="small">'+
-     [['PV of distributable flows',b.sum_pv],['+ PV of terminal value',b.pv_tv],['Structural discount (applied)',b.structural_discount],['= Value of the flows',b.ev],['+ Excess capital / cash',b.cash],['− Other claims',b.other_claims],['= Equity value',b.equity],['÷ Shares (m)',b.shares]].filter(r=>r[1]!=null).map(r=>'<tr><td>'+r[0]+'</td><td class="n">'+(r[0].startsWith('Structural')?fmtP(r[1]):fmtN(r[1]))+'</td></tr>').join('')+
-     '<tr><td><b>= Value per share</b></td><td class="n"><b>'+fmtN(b.value_ps,2)+' '+DCF_CCY+'</b></td></tr>'+(b.residual_income_value!=null?'<tr><td class="mut">Residual-income check</td><td class="n mut">'+fmtN(b.residual_income_value)+'</td></tr>':'')+'</table></div>'}
-   else{h+='<div class="card small"><b>NAV method</b><br>Value today = NAV per share '+fmtN(b.nav_0_ps,2)+' × (1 − '+fmtP(b.value_discount)+') = <b>'+fmtN(b.value_ps,2)+' '+DCF_CCY+'</b><br>Exit at NAV × (1 − '+fmtP(t.exit_discount)+')</div>'}
-   h+='<div class="card small"><b>Discount rate: cost of equity</b><table class="small">'+[['Risk-free rate',w.rf,1],['Beta',w.beta,0],['Market return',w.market_return,1],['Cost of equity',w.cost_of_equity,1]].filter(r=>r[1]!=null).map(r=>'<tr><td>'+r[0]+'</td><td class="n">'+(r[2]?fmtP(r[1]):fmtN(r[1],2))+'</td></tr>').join('')+
-    '</table><div class="mut">No WACC: deposits, client balances and holdings are raw material for this business, not financing.</div></div></div>';return}
-  const t=c.terminal,b=c.bridge,w=c.wacc;
-  h+='<div class="grid g3" style="margin-top:10px"><div class="card small"><b>Terminal value</b><br>Final-year FCF × (1 + '+fmtP(t.growth)+') ÷ (WACC − growth) = '+fmtN(t.tv)+
-   '<br>Present value '+fmtN(t.pv_tv)+' = <b>'+fmtP(t.share_of_ev)+'</b> of enterprise value</div>'+
-   '<div class="card small"><b>From enterprise value to value per share</b><table class="small">'+
-   [['PV of yearly free cash flows',b.sum_pv],['+ PV of terminal value',b.pv_tv],['= Enterprise value',b.ev],['− Debt',b.debt],['+ Cash',b.cash],['− Other claims',b.other_claims],['= Equity value',b.equity],['÷ Diluted shares (m)',b.shares]].map(r=>'<tr><td>'+r[0]+'</td><td class="n">'+fmtN(r[1])+'</td></tr>').join('')+
-   '<tr><td><b>= Value per share</b>'+(b.to_price_ccy!==1?' (× '+fmtN(b.to_price_ccy,4)+' to price ccy)':'')+'</td><td class="n"><b>'+fmtN(b.value_ps,2)+' '+DCF_CCY+'</b></td></tr><tr><td class="mut">Price</td><td class="n mut">'+fmtN(b.price,2)+'</td></tr></table></div>'+
-   '<div class="card small"><b>Discount rate (WACC)</b><table class="small">'+
-   [['Risk-free rate',w.rf,1],['Beta',w.beta,0],['Market return',w.market_return,1],['Cost of equity',w.cost_of_equity,1],['Cost of debt (pre-tax)',w.cost_of_debt,1],['Tax',w.tax,1],['Equity weight',w.e_weight,1],['WACC',w.wacc,1]].filter(r=>r[1]!=null).map(r=>'<tr><td>'+r[0]+'</td><td class="n">'+(r[2]?fmtP(r[1]):fmtN(r[1],2))+'</td></tr>').join('')+'</table></div></div>';
-  const I=m.inputs;if(I){h+='<details class="adv"><summary>Your five cases (inputs as used, after facts and overrides)</summary>';
-   if(I.layout==='standard'){const per=I.growth_periods||[];h+='<p class="small">Starting margin '+fmtP(I.margin_y1)+' → year-'+(c.rows.year.length)+' target per case; terminal growth '+fmtP(I.terminal_growth)+'.</p><table class="small"><thead><tr><th>Case</th>'+per.map(p=>'<th class="n">growth '+(Array.isArray(p)?p.join('–'):p)+'</th>').join('')+'<th class="n">end margin</th></tr></thead><tbody>'+
-    Object.keys(I.growth).map(k=>'<tr class="'+(k===DC?'sel':'')+'"><td>'+k+'</td>'+(I.growth[k]||[]).map(x=>'<td class="n">'+fmtP(x)+'</td>').join('')+'<td class="n">'+fmtP(I.margin_end[k])+'</td></tr>').join('')+'</tbody></table>'}
-   else{h+='<table class="small"><thead><tr><th>Case</th><th>Reinvestment rate by period</th><th>ROIC by period</th></tr></thead><tbody>'+Object.keys(I.rr).map(k=>'<tr class="'+(k===DC?'sel':'')+'"><td>'+k+'</td><td>'+(I.rr[k]||[]).map(fmtP).join(' · ')+'</td><td>'+((I.roic||{})[k]||[]).map(fmtP).join(' · ')+'</td></tr>').join('')+'</tbody></table>'}
-   h+='</details>'}});
- el.innerHTML=h}
-window.addEventListener('load',()=>{if(window.DCF)dcfRender()});
-
-/* holdings editor */
-let HMODE='edit',HIMPORT=null,HREM=new Set(),HADD=[];
-function hRemove(t,b){HREM.add(t);b.closest('tr').style.opacity=.35;b.disabled=true}
-function hAdd(){const t=document.getElementById('nT').value.trim().toUpperCase();const w=parseFloat(document.getElementById('nW').value);if(!t||isNaN(w)){alert('ticker and weight needed');return}
- HADD.push({ticker:t,weight:w/100,sleeve:document.getElementById('nS').value,name:document.getElementById('nN').value||undefined,country:document.getElementById('nC').value||undefined,yf_symbol:document.getElementById('nY').value||undefined,price:parseFloat(document.getElementById('nP').value)||undefined});
- const tb=document.querySelector('#htab tbody');const tr=document.createElement('tr');tr.innerHTML=`<td><b>${t}</b> <span class="small g">new</span></td><td>${document.getElementById('nS').value}</td><td class="n mut">—</td><td class="n mut">—</td><td class="n">${w.toFixed(1)} %</td><td></td><td></td>`;tb.appendChild(tr);
- ['nT','nW','nN','nC','nY','nP'].forEach(i=>document.getElementById(i).value='')}
-function hPayload(){if(HMODE!=='edit'&&HIMPORT)return {...HIMPORT,full:true,as_of:document.getElementById('hDate').value,normalise:document.getElementById('hNorm').checked};
- const px=t=>{const a=document.querySelector('.hpx[data-t="'+t+'"]'),b=document.querySelector('.havg[data-t="'+t+'"]');const o={};if(a&&a.value)o.price=parseFloat(a.value);if(b&&b.value)o.avg_cost=parseFloat(b.value);return o};
- const edits=[...document.querySelectorAll('.hw')].filter(i=>!HREM.has(i.dataset.t)).map(i=>({ticker:i.dataset.t,weight:parseFloat(i.value)/100,...px(i.dataset.t)}));
- HREM.forEach(t=>edits.push({ticker:t,op:'remove',...px(t)}));HADD.forEach(e=>edits.push(e));
- return {edits,cash:parseFloat(document.getElementById('hCash').value)/100,as_of:document.getElementById('hDate').value,normalise:document.getElementById('hNorm').checked}}
-async function hPost(path,body){if(!TOK)await ping();let d=null;for(let i=0;i<25;i++){try{const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Expanse-Token':TOK},body:JSON.stringify(body)});d=await r.json()}catch(e){d={error:'server restarting',retry:true}}
- if(d&&d.error&&(d.retry||d.error.includes('token'))){await new Promise(z=>setTimeout(z,1500));await ping();continue}break}return d}
-async function hPreview(){const d=await hPost('/api/holdings/preview',hPayload());const el=document.getElementById('hPrev');el.style.display='block';
- if(d.error){el.innerHTML='<b class="b">'+esc2(d.error)+'</b>';return}
- el.innerHTML=`<b>Preview</b> <span class="small mut">as of ${esc2(d.as_of)} · total ${(d.total*100).toFixed(1)}%</span>`+
-  (d.changes.length?'<ul>'+d.changes.map(c=>'<li>'+esc2(c)+'</li>').join('')+'</ul>':'<p class="mut">No changes.</p>')+
-  (d.warnings.concat(d.notes).map(w=>'<div class="flag w">'+esc2(w)+'</div>').join(''))+
-  (d.changes.length?`<div style="margin-top:8px">Reason (journal): <input id="hReason" placeholder="e.g. trimmed __EX_TRADE__" style="width:340px"> <button class="ok" onclick="hSave()">Save holdings</button></div>`:'')}
-async function hSave(){const b={...hPayload(),reason:document.getElementById('hReason').value||undefined};const d=await hPost('/api/holdings/save',b);
- if(d.error){alert(d.error);return}document.getElementById('hPrev').innerHTML='<b class="g">Saved.</b> Snapshot '+esc2(d.snapshot||'')+'. Drift, performance, stress and pages are being recomputed (≈30 s); this page reloads.';setTimeout(()=>location.reload(),30000)}
-async function hParse(){HMODE='paste';hTextPreview(document.getElementById('hText').value)}
-async function hTextPreview(txt){const d=await hPost('/api/holdings/parsetext',{text:txt});if(d.error){alert(d.error);return}
- HIMPORT={edits:d.edits,cash:d.cash};hShowParsed(d)}
-function hShowParsed(d){const el=document.getElementById('hPrev');el.style.display='block';
- el.innerHTML='<b>Read '+d.edits.length+' positions</b>'+(d.cash!=null?' · cash '+(d.cash*100).toFixed(1)+'%':'')+
-  (d.unmatched&&d.unmatched.length?'<div class="flag w">Not recognised (fix the text and read again, or add in tab 1): '+esc2(d.unmatched.join(' · '))+'</div>':'')+
-  '<table class="small" style="margin-top:6px">'+d.edits.map(e=>'<tr><td>'+esc2(e.ticker)+'</td><td class="n">'+(e.weight*100).toFixed(1)+'%</td></tr>').join('')+'</table>'+
-  '<div style="margin-top:8px"><button onclick="hPreview()">Preview changes vs current holdings</button></div>'}
-async function hUpload(){const f=document.getElementById('hFile').files[0];if(!f){alert('choose an image');return}if(!TOK)await ping();
- document.getElementById('hUpMsg').textContent='reading…';HMODE='img';
- const r=await fetch('/api/holdings/upload',{method:'POST',headers:{'Content-Type':f.type||'image/png','X-Expanse-Token':TOK},body:f});const d=await r.json();
- document.getElementById('hUpMsg').textContent=d.error?d.error:('read '+d.edits.length+' positions from '+d.file);if(d.error)return;HIMPORT={edits:d.edits,cash:d.cash};hShowParsed(d)}
-
-/* saved filters + mobile card labels */
-function filtSave(tid,q){try{localStorage.setItem('xf-filt-'+location.pathname+'#'+tid,q)}catch(e){}}
-window.addEventListener('load',()=>{
- document.querySelectorAll('input.search').forEach(inp=>{const m=(inp.getAttribute('oninput')||'').match(/'([A-Za-z0-9_]+)'[)]/);if(!m)return;const tid=m[1];
-  const v=localStorage.getItem('xf-filt-'+location.pathname+'#'+tid);if(v){inp.value=v;filt(inp,tid)}inp.addEventListener('input',()=>filtSave(tid,inp.value))});
- const cb=document.getElementById('bigOnly');if(cb){const k='xf-chk-'+location.pathname;if(localStorage.getItem(k)==='1'){cb.checked=true;cb.onchange()}cb.addEventListener('change',()=>localStorage.setItem(k,cb.checked?'1':'0'))}
- document.querySelectorAll('table.sort').forEach(t=>{const hs=[...t.querySelectorAll('thead th')].map(h=>h.innerText.trim());if(hs.length<5)return;t.classList.add('cards');
-  t.querySelectorAll('tbody tr').forEach(r=>[...r.cells].forEach((c,i)=>{if(hs[i])c.dataset.l=hs[i]}))});
- const tb=!location.hash&&localStorage.getItem('xf-tab-'+location.pathname);if(tb){const b=document.querySelector(`.tabs button[data-t="${tb}"]`);if(b)b.click()}
- document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>localStorage.setItem('xf-tab-'+location.pathname,b.dataset.t)));
- if(window.XP){const v=localStorage.getItem('xf-xpv');const b=v&&document.querySelector(`.seg[data-v="${v}"]`);if(b)xpView(v,b);
-  document.querySelectorAll('.seg').forEach(b=>b.addEventListener('click',()=>localStorage.setItem('xf-xpv',b.dataset.v)))}
-});
-
-let SERVE=false,JT=null,LASTRUN={},TOK='';const SRV='http://127.0.0.1:8765';
-async function ping(){try{const r=await fetch('/api/ping',{cache:'no-store'});if(r.ok){const d=await r.json();TOK=d.token||'';SERVE=true;document.documentElement.classList.add('serving');jobsPoll()}}catch(e){}}
-if(location.protocol.startsWith('http'))window.addEventListener('load',ping);
-/* opened as a file: if the dashboard server is running, switch to the live page (same page, same tab) */
-if(location.protocol==='file:'){const i=location.pathname.lastIndexOf('/ui/');if(i>=0){const rel=location.pathname.slice(i+4)+location.hash;
- fetch(SRV+'/api/ping',{mode:'no-cors',cache:'no-store'}).then(()=>location.replace(SRV+'/'+rel)).catch(()=>{})}}
-async function act(action,extra){extra=extra||{};const agent=action.startsWith('agent_');
- const label=(extra.ticker?extra.ticker+': ':'')+action.replace('agent_','agent: ');
- if(agent&&!confirm('Run '+label+' with OpenCode?\\n\\nThis starts an agent job (minutes, uses model credits). Agent jobs run one at a time.'))return;
- if(!agent&&['refresh_all','gsheet_all'].includes(action)&&!confirm(label+' — run now?'))return;
- if(!TOK)await ping();
- let d=null;for(let attempt=0;attempt<25;attempt++){
-  try{const r=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json','X-Expanse-Token':TOK},body:JSON.stringify({action,...extra})});d=await r.json()}
-  catch(e){d={error:'server restarting',retry:true}}
-  if(d&&d.error&&(d.retry||d.error.includes('token'))){if(attempt===0)efBanner('Dashboard server is updating, your click will go through in a few seconds…','');await new Promise(z=>setTimeout(z,1600));try{await ping()}catch(e){};continue}break}
- if(!d||d.error){efBanner('Not started: '+((d&&d.error)||'no reply from the dashboard server'),'b');return null}
- document.getElementById('jobs').classList.add('on');WATCH[d.id]={label,extra};jobsPoll();return d.id}
-let WATCH={};
-function efBanner(msg,cls){let b=document.getElementById('efBanner');if(!b){b=document.createElement('div');b.id='efBanner';b.className='efbanner';document.body.appendChild(b)}
- b.className='efbanner '+(cls||'');b.innerHTML=esc2(msg)+' <button onclick="this.parentNode.remove()">×</button>';if(cls!=='b')setTimeout(()=>{if(b.parentNode)b.remove()},6000)}
-function jobsToggle(){document.getElementById('jobs').classList.toggle('on');jobsPoll()}
-function esc2(s){return String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
-async function jobsPoll(){if(!SERVE)return;clearTimeout(JT);try{const r=await fetch('/api/jobs',{cache:'no-store'});const d=await r.json();
- const act=d.jobs.filter(j=>['running','queued'].includes(j.status)).length;
- document.getElementById('jobsBtn').textContent=act?`Jobs (${act})`:'Jobs';
- document.getElementById('jobsNote').textContent=d.agent_busy?'agent busy':'';
- document.getElementById('jobsList').innerHTML=d.jobs.length?d.jobs.map(j=>`<div class="job"><b>${esc2(j.label)}</b> <span class="st-${j.status}">${j.status}${j.rc!=null&&j.rc!==0?' ('+j.rc+')':''}</span> <span class="small mut">${j.duration!=null?Math.round(j.duration)+'s':''} · ${esc2(j.kind)}</span>${j.args&&j.args.ticker?` · <a href="/c/${j.args.ticker}.html">open</a>`:''}<pre>${esc2((j.log||[]).join('\\n'))}</pre></div>`).join(''):'<div class="small mut">No jobs yet.</div>';
- let reload=false;d.jobs.forEach(j=>{if(LASTRUN[j.id]&&['running','queued'].includes(LASTRUN[j.id])&&['done','failed'].includes(j.status)){
-   if(j.status==='failed'){const last=(j.log||[]).filter(x=>x&&!x.startsWith('[dashboard')).slice(-1)[0]||'';efBanner('Failed: '+j.label+' — '+last,'b');if(WATCH[j.id]&&WATCH[j.id].row)WATCH[j.id].row.style.opacity=''}
-   else{efBanner('Done: '+j.label,'g');reload=true}}
-  LASTRUN[j.id]=j.status});
- if(reload&&!document.querySelector('.actions.on'))setTimeout(()=>location.reload(),600);
- JT=setTimeout(jobsPoll,act?1500:8000)}catch(e){JT=setTimeout(jobsPoll,10000)}}
 function menu(el){el.closest('.actions').classList.toggle('on')}
 document.addEventListener('click',e=>{document.querySelectorAll('.more.on').forEach(a=>{if(!a.contains(e.target))a.classList.remove('on')});document.querySelectorAll('.actions.on').forEach(a=>{if(!a.contains(e.target))a.classList.remove('on')})});
-function decide(t,name,d,btn){if(d==='reset'){if(!confirm('Undo the decision on "'+name+'" for '+t+'? It becomes a proposal again and the model reruns.'))return;act('decide',{ticker:t,name:name,decision:'reset'});return}
- const note=d==='accepted'?prompt('Accept "'+name+'" for '+t+'?\\nIt becomes an override with your ruling and the model reruns.\\nOptional note:',''):prompt('Reject "'+name+'" for '+t+'? It stays as contrast only.\\nOptional note:','');
- if(note===null)return;const row=btn?btn.closest('tr'):null;if(row)row.style.opacity=.5;
- act('decide',{ticker:t,name:name,decision:d,note:note||undefined}).then(id=>{if(!id){if(row)row.style.opacity=''}else if(WATCH[id])WATCH[id].row=row})}
 function copyCmd(s){navigator.clipboard.writeText(s);}
 
 const PAL=["#5aa9ff","#c084fc","#3fb950","#d29922","#f85149","#39c5cf","#f778ba","#a5d6ff","#ffa657","#7ee787","#d2a8ff","#79c0ff","#ff7b72","#e3b341","#56d364","#8b949e","#b392f0","#ffab70","#85e89d","#f97583"];
@@ -548,7 +339,7 @@ NAV_GROUPS = [
                    ("builds.html", "Builds", "⧉"), ("perf.html", "Performance", "↗"), ("stress.html", "Stress", "⚡")]),
     ("Analysis", [("models.html", "DCF models", "∑"), ("quality.html", "Quality", "★"), ("watchlist.html", "Watchlist", "◎"), ("fit.html", "Fit", "⊕")]),
     ("Research", [("corner.html", "Portfolio Corner", "✉"), ("news.html", "News", "☰"), ("monitors.html", "Monitors", "◉"), ("changes.html", "Changes", "Δ"),
-                  ("decisions.html", "Decisions", "✓"), ("reports.html", "Reports & journal", "▤")]),
+                  ("decisions.html", "CIO proposals", "✓"), ("reports.html", "Reports & journal", "▤")]),
     ("System", [("framework.html", "Investing framework", "§"), ("freshness.html", "Freshness & calendar", "◷"), ("dd.html", "DD centre", "⚙"),
                 ("guide.html", "Guide", "?")]),
 ]
@@ -1514,7 +1305,7 @@ def build_guide(D: dict) -> str:
     ]
     H = "".join(f"<div class='card' style='margin-bottom:8px'><b>{t}</b><div class='small' style='margin-top:4px'>{d}</div></div>" for t, d in howto)
     order = ["refresh_all", "perf", "gsheet_all", "calendar", "stress", "outcomes_all", "rebuild", "refresh", "engine_run", "agent_earnings",
-             "agent_dcf", "agent_rerun", "agent_dd", "agent_fit", "decide"]
+             "agent_dcf", "agent_rerun", "agent_dd", "agent_fit"]
     A = "".join(f"<tr id='a-{k}'><td><b>{esc(ACTIONS[k]['label'])}</b><div class='small mut'>{esc(ACTIONS[k]['where'])}</div></td>"
                 f"<td class='small'>{esc(ACTIONS[k]['does'])}</td><td class='small'>{esc(ACTIONS[k]['when'])}</td><td class='small'>{esc(ACTIONS[k]['time'])}</td>"
                 f"<td class='small mut'>{esc(ACTIONS[k]['writes'])}<div><code>{esc(ACTIONS[k]['cli'])}</code></div></td></tr>" for k in order)
@@ -1804,75 +1595,37 @@ def build_quality(D: dict) -> str:
 
 
 def build_decisions(D: dict) -> str:
-    """Pending proposals, grouped by name: biggest effect first; alternatives grouped so only one is accepted."""
-    from collections import defaultdict
-    groups = defaultdict(list)
+    """CIO proposals, read-only (the user 2026-12-15: no inbox; he asks for changes in a session). One row per name:
+    your 5y -> CIO view 5y, the largest proposals with their measured effect, the rest counted."""
+    rows = []
     for r in D["rows"]:
         u = r["u"]
         if not u:
             continue
-        run = (r.get("urun") or "")[:10]
-        for c in u.get("contrast") or []:
-            if c.get("proposed") and "error" not in c:
-                groups[r["ticker"]].append((r, c, run))
-    n_all = sum(len(v) for v in groups.values())
-    order = sorted(groups, key=lambda t: sum(abs(c.get("delta_5y_pts") or 0) for _, c, _ in groups[t]), reverse=True)
-    body = [f"<h1>Decisions inbox <span class='small mut'>{n_all} proposals across {len(groups)} names</span></h1>",
-            help_text("Changes the CIO proposes to your inputs. Each is measured <b>alone</b> against your model (effect on your 5y return). "
-                      "<b>Accept</b> = it becomes an override of your input with your ruling, the model reruns and the ranking uses it. "
-                      "<b>Reject</b> = it stays as a comparison only (measured, never applied). <b>Undo</b> (under Decided) returns it to pending. "
-                      "Your Google sheet is never touched. <b>Alternatives</b> are other ways to fix the same issue: accept one of a group, not both. "
-                      "Sorted by the names with the biggest total effect; within a name, biggest effect first.")]
-    for t in order:
-        isalt = lambda c: c.get("cio") is False  # noqa: E731  (None / missing = in the CIO view)
-        items = sorted(groups[t], key=lambda x: (isalt(x[1]), -abs(x[1].get("delta_5y_pts") or 0)))
-        r0, _, run = items[0]
-        v = r0["views"]
-        main = [c for _, c, _ in items if not isalt(c)]
-        alts = [c for _, c, _ in items if isalt(c)]
-        names_main = json.dumps([c.get("name") for c in main]).replace("'", "&#39;").replace('"', "&quot;")
-        head = (f"<div class='card' style='margin:12px 0'><div style='display:flex;align-items:center;gap:10px;flex-wrap:wrap'>"
-                f"<h2 style='margin:0'><a href='c/{esc(t)}.html#valuation'>{esc(t)}</a> <span class='small mut'>{esc(r0.get('name'))}</span></h2>"
-                f"<span class='small'>your model 5y <b>{pc(v.get('user5'))}</b> → CIO view <b>{pc(v.get('cio5') if v.get('has_cio') else v.get('user5'))}</b></span>"
-                f"<span class='small mut'>valid as of {esc(run)} run</span><span class='sp' style='flex:1'></span>"
-                + (f"<button class='ok srvonly' onclick=\"decideAll('{esc(t)}',{names_main},this)\" title='accept every proposal in the CIO view for this name (alternatives excluded)'>Accept all ({len(main)})</button>" if len(main) > 1 else "")
-                + "</div>")
-        rows = []
-        for c in main + alts:
-            alt = isalt(c)
-            vas = c.get("valid_as_of")
-            badge = (" <span class='pill' title='alternative: another way to fix the same issue; accept only one'>alternative</span>" if alt else "") \
-                + (f" <span class='pill'>refreshed {esc(vas)}</span>" if c.get("refreshed") else (f" <span class='pill'>checked {esc(vas)}</span>" if vas else ""))
-            note = c.get("note") or c.get("refreshed")
-            rows.append(f"<tr{' class=mut' if alt else ''}><td><b>{esc(c.get('name'))}</b>{badge}"
-                        + (f"<div class='small mut'>{esc(note)}</div>" if note else "") + "</td>"
-                        f"<td class='small'>{esc(c.get('user'))}</td><td class='small'>{esc(c.get('expanse'))}</td>"
-                        f"<td class='n'>{pc(c.get('value_change'), 1, True)}</td><td class='n {'b' if (c.get('delta_5y_pts') or 0) < 0 else 'g'}'><b>{nm(c.get('delta_5y_pts'), 1)}</b></td>"
-                        f"<td class='srvonly' style='white-space:nowrap'><button class='ok' onclick=\"decide('{esc(t)}',this.dataset.n,'accepted',this)\" data-n='{esc(c.get('name'))}'>Accept</button> "
-                        f"<button class='no' onclick=\"decide('{esc(t)}',this.dataset.n,'rejected',this)\" data-n='{esc(c.get('name'))}'>Reject</button></td></tr>")
-        body.append(head + "<div class='tw' style='box-shadow:none'><table><thead><tr><th>Proposal</th><th>Your input</th><th>Proposed</th>"
-                    "<th class='n'>Value</th><th class='n'>5y pts</th><th class='srvonly'>Decide</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table></div></div>")
-    body.append("<p class='small mut nosrv'>Accept / Reject buttons appear when the dashboard server is running. "
-                "CLI: <code>uv run expanse decide TICKER accepted|rejected|reset \"item name\" [\"item 2\" …] [--note …]</code>.</p>")
-    # decided items
-    dec = [(r, c) for r in D["rows"] if r["u"] for c in (r["u"].get("contrast") or []) if c.get("decision")]
-    if dec:
-        body.append("<h2>Decided</h2><table class='sort'><thead><tr><th>Ticker</th><th>Item</th><th>Decision</th><th>Date</th><th class='srvonly'></th></tr></thead><tbody>"
-                    + "".join(f"<tr><td>{esc(r['ticker'])}</td><td>{esc(c.get('name'))}</td><td>{esc(c.get('decision'))}</td><td>{esc(c.get('decided'))}</td>"
-                              f"<td class='srvonly'><button onclick=\"decide('{r['ticker']}',this.dataset.n,'reset',this)\" data-n='{esc(c.get('name'))}'>Undo</button></td></tr>" for r, c in dec)
-                    + "</tbody></table>")
-    # journal proposals awaiting the user
-    jp = root() / "portfolio" / "journal.md"
-    if jp.exists():
-        txt = jp.read_text()
-        props = re.findall(r"## (\d{4}-\d{2}-\d{2}) — (\S+) — (.+?) \(PROPOSAL, awaiting the user\)(.*?)- your decision:\s*\n", txt, re.S)
-        if props:
-            body.append("<h2>Journal proposals awaiting the user</h2><table class='sort'><thead><tr><th>Date</th><th>Ticker</th><th>Action</th><th>Why</th></tr></thead><tbody>")
-            for d, t, a, rest in props[::-1][:40]:
-                why = re.search(r"Why / strongest counter-argument: (.*)", rest)
-                body.append(f"<tr><td>{d}</td><td>{esc(t)}</td><td>{esc(a)}</td><td class='small'>{esc(why.group(1) if why else '')}</td></tr>")
-            body.append("</tbody></table>")
-    return page("Decisions", "".join(body), "decisions.html")
+        ps = [c for c in u.get("contrast") or [] if c.get("proposed") and c.get("cio") is not False and "error" not in c]
+        if not ps:
+            continue
+        ps.sort(key=lambda c: -abs(c.get("delta_5y_pts") or 0))
+        v = r["views"]
+        rows.append((abs((v.get("cio5") or 0) - (v.get("user5") or 0)), r, ps, v))
+    rows.sort(key=lambda x: -x[0])
+    body = [f"<h1>CIO proposals <span class='small mut'>read-only · {sum(len(x[2]) for x in rows)} items on {len(rows)} names</span></h1>",
+            help_text("What the CIO view changes in your model, each item measured alone (effect on your 5y return). Nothing here changes your "
+                      "model: ask for a change in a session (\"apply X to ACME\") and it is applied, measured and logged then. "
+                      "Items under 0.5pt are not shown one by one; a name shows its 3 largest items.")]
+    body.append("<div class='tw'><table class='sort'><thead><tr><th>Name</th><th class='n'>Your 5y</th><th class='n'>CIO 5y</th>"
+                "<th>Largest items (5y pts)</th></tr></thead><tbody>")
+    for _, r, ps, v in rows:
+        big = [c for c in ps if abs(c.get("delta_5y_pts") or 0) >= 0.5][:3]
+        rest = len(ps) - len(big)
+        items = "; ".join(f"{esc(c.get('name'))} <b>{nm(c.get('delta_5y_pts'), 1)}</b>" for c in big)
+        if rest:
+            items += f" <span class='mut'>(+{rest} smaller)</span>"
+        t = r["ticker"]
+        body.append(f"<tr><td><a href='c/{esc(t)}.html#valuation'><b>{esc(t)}</b></a></td><td class='n'>{pc(v.get('user5'))}</td>"
+                    f"<td class='n'>{pc(v.get('cio5'))}</td><td class='small'>{items or '<span class=mut>only small items</span>'}</td></tr>")
+    body.append("</tbody></table></div>")
+    return page("CIO proposals", "".join(body), "decisions.html")
 
 
 def backup_line() -> str:
@@ -1973,7 +1726,7 @@ def build_dd(D: dict) -> str:
             ("Portfolio deployment", "/portfolio", "Exposures, guidance flags, next euro."),
         ]),
         ("Decisions (agents)", [
-            ("Rule on proposed changes", "Review the Decisions inbox for {T} and apply: <accept / reject per item>", "Turns accepted proposals into overrides and reruns."),
+            ("Adopt a CIO proposal", "Apply to my {T} model: <proposal name>", "Applied in the session: override with your ruling, rerun, journal line."),
             ("Fit memo for a watchlist name", "Write a fit memo for {T}: compare with the lowest-ranked holdings using quality, three-view returns, qualitative thesis, diversification and speculative; recommend size and funding source.", "Qualitative wrap-up of the Fit page."),
             ("Build an alternative portfolio", "Build portfolio/builds/<name>.yaml: {N}", "e.g. 'max CIO-view return with Q ≥ 78, ≤ 20% AI hardware'."),
             ("Stress the portfolio", "Stress the portfolio for: {N}", "Scenario e.g. 'AI capex pause 2027', 'USD −10%', 'LatAm crisis'."),
@@ -2236,7 +1989,7 @@ def company_page(r: dict, out: Path) -> str:
                       (_kv("Method", {"bank_distributable": "bank", "broker_owner_earnings": "broker", "holdco_de": "holdco DE",
                                        "holdco_nav_compounding": "NAV"}[src], "one decision model fitted to the business; alternatives in the contrast table")
                        if src in ("bank_distributable", "broker_owner_earnings", "holdco_de", "holdco_nav_compounding") else
-                       _kv("With CIO proposals", pc(cio5) if cio5 is not None else "= yours", "if you accept all proposed changes" if cio5 is not None else "no changes proposed", ret_cls(cio5) if cio5 is not None else "")),
+                       _kv("With CIO proposals", pc(cio5) if cio5 is not None else "= yours", "your model with the CIO proposals (read-only)" if cio5 is not None else "no changes proposed", ret_cls(cio5) if cio5 is not None else "")),
                       _kv("Value per share", f"{nm(v.get('value'), 1)}", f"vs price {nm(price, 2)} {esc(ccy)} → {pc(v.get('upside'), 0, True)}"),
                       _kv("Buy below (for 15%)", nm(bz.get("price_for_15pct"), 1), "price where your model returns 15% a year")]
         cards += [_kv("Quality", nm(v.get("q"), 0) + "<span class='small mut'>/100</span>", (esc(q.get("moat_trend")) + " moat") if q else "", ""),
@@ -2326,17 +2079,20 @@ def company_page(r: dict, out: Path) -> str:
                          "noise hidden. <a href='../news.html'>All news</a>. Explain asks an agent what it means for the thesis.")
              + ("<table><tbody>" + "".join(_news_row(x, show_ticker=False, pre="../") for x in nw) + "</tbody></table>" if nw
                 else "<p class='small mut'>No material news in the window.</p>") + "</div>")
-    # proposals waiting for the user
-    props = [c for c in ((u or {}).get("contrast") or []) if c.get("proposed") and "error" not in c] if not READER else []
+    # CIO proposals (read-only; the user asks for changes in a session)
+    props = sorted([c for c in ((u or {}).get("contrast") or []) if c.get("proposed") and c.get("cio") is not False and "error" not in c],
+                   key=lambda c: -abs(c.get("delta_5y_pts") or 0)) if not READER else []
     if props:
-        O.append("<div class='sec'><h2>Waiting for your decision</h2>"
-                 + help_text("Changes the CIO proposes to your inputs, each measured alone against your model. Accept turns it into an override and reruns; Reject keeps it as a comparison.")
-                 + "<table><thead><tr><th>Proposal</th><th>Your input</th><th>Proposed</th><th class='n'>Effect on 5y</th><th class='srvonly'></th></tr></thead><tbody>"
+        big = [c for c in props if abs(c.get("delta_5y_pts") or 0) >= 0.5][:3]
+        rest = len(props) - len(big)
+        O.append("<div class='sec'><h2>CIO proposals</h2>"
+                 + help_text("In the CIO view, not in your model. Each measured alone against your model. To adopt one, ask in a session.")
+                 + "<table><thead><tr><th>Proposal</th><th>Your input</th><th>CIO</th><th class='n'>Effect on 5y</th></tr></thead><tbody>"
                  + "".join(f"<tr><td><b>{esc(c.get('name'))}</b></td><td class='small'>{esc(c.get('user'))}</td><td class='small'>{esc(c.get('expanse'))}</td>"
-                           f"<td class='n'>{nm(c.get('delta_5y_pts'), 1)} pts</td><td class='srvonly' style='white-space:nowrap'>"
-                           f"<button class='ok' onclick=\"decide('{t}',this.dataset.n,'accepted',this)\" data-n='{esc(c.get('name'))}'>Accept</button> "
-                           f"<button class='no' onclick=\"decide('{t}',this.dataset.n,'rejected',this)\" data-n='{esc(c.get('name'))}'>Reject</button></td></tr>" for c in props)
-                 + "</tbody></table></div>")
+                           f"<td class='n'>{nm(c.get('delta_5y_pts'), 1)} pts</td></tr>" for c in big)
+                 + "</tbody></table>"
+                 + (f"<p class='small mut'>+{rest} smaller items (under 0.5pt each, or beyond the top 3): Valuation → All proposals and comparisons.</p>" if rest else "")
+                 + "</div>")
     tabs.append(("overview", "Overview", "".join(O)))
 
     # ---------------------------------------------------------------- Valuation
@@ -2352,12 +2108,15 @@ def company_page(r: dict, out: Path) -> str:
         eng = (u.get("three_way") or {}).get("expanse_engine") or {}
         if opt:
             V.append("<h2 style='margin-top:26px'>DCF (reference only for this sleeve)</h2>")
-        V.append("<h3>Three views of the same company</h3>" + help_text("Your model decides; the CIO view shows what changes if you accept the proposals; the engine is an independent cross-check with a different structure."))
+        V.append("<h3>Three views of the same company</h3>" + help_text("Your model decides; the CIO view is your model with the CIO's proposals applied (read-only); the engine is an independent cross-check with a different structure."))
         V.append("<div class='tw'><table><thead><tr><th>View</th><th class='n'>5y return / yr</th><th class='n'>Long-run</th><th class='n'>Value / share</th><th class='n'>vs price</th><th>What it is</th></tr></thead><tbody>"
                  f"<tr><td><b>Your model</b></td>{td_ret(w['cagr_5y_eur'])}{td_ret(u.get('irr_long_run_eur'))}<td class='n'>{nm(w['value_today'], 2)}</td><td class='n'>{pc(w['upside_to_value'], 0, True)}</td>"
                  "<td class='small mut'>your sheet + today's facts</td></tr>"
                  + (f"<tr><td><b style='color:var(--cio)'>CIO view</b></td>{td_ret(cio.get('cagr_5y_eur'))}{td_ret(cio.get('irr_long_run_eur'))}<td class='n'>{nm(cio.get('value_today'), 2)}</td>"
-                    f"<td class='n'>{pc(cio.get('upside'), 0, True)}</td><td class='small mut'>with: {esc('; '.join(cio.get('items') or []))}</td></tr>" if cio and cio.get("items") else
+                    f"<td class='n'>{pc(cio.get('upside'), 0, True)}</td><td class='small mut'>with: {esc('; '.join(cio.get('items') or []))}</td></tr>"
+                    + ("<tr class='small'><td>&nbsp;&nbsp;↳ two-part model</td><td colspan='5' class='small'>"
+                       + " + ".join(f"{esc(k)} <b>{nm(x.get('value_ps'), 0)}</b>/share ({esc(x.get('source'))}, {pc(x.get('rate'), 1)})" for k, x in (cio.get('parts') or {}).items())
+                       + f" = <b>{nm(cio.get('value_today'), 0)}</b></td></tr>" if cio.get("parts") else "") if cio and cio.get("items") else
                     "<tr><td><b>CIO view</b></td><td class='n mut' colspan='4'>= your model</td><td class='small mut'>no changes proposed</td></tr>")
                  + f"<tr><td><b>Engine</b></td>{td_ret(eng.get('central_5y_eur'))}{td_ret(eng.get('irr_long_run_eur'))}<td class='n'>{nm(eng.get('value_today'), 2)}</td><td class='n'>{pc(eng.get('upside'), 0, True)}</td>"
                    "<td class='small mut'>independent Expanse model (30-year forecast + terminal; 5y uses a blended exit)</td></tr></tbody></table></div>")
@@ -2391,7 +2150,7 @@ def company_page(r: dict, out: Path) -> str:
         if con:
             A.append("<h3>All proposals and comparisons</h3>" + help_text("Proposed = the CIO asks you to change this input. Comparison = Expanse evidence that differs, measured but not proposed. Effect = change in the 5y return if applied alone.")
                      + "<table class='sort'><thead><tr><th>Item</th><th>Status</th><th>Your input</th><th>Expanse / CIO</th><th class='n'>Value</th><th class='n'>5y pts</th></tr></thead><tbody>"
-                     + "".join(f"<tr><td>{esc(c.get('name'))}</td><td>{('<b style=\"color:var(--cio)\">proposed</b>' + ('' if c.get('cio', True) else ' (alternative)')) if c.get('proposed') else ('<b>' + esc(c.get('decision')) + '</b>' if c.get('decision') else '<span class=mut>comparison</span>')}</td>"
+                     + "".join(f"<tr><td>{esc(c.get('name'))}</td><td>{('<b style=\"color:var(--cio)\">proposed</b>' + ('' if c.get('cio', True) else ' (alternative)')) if c.get('proposed') else ('<b>accepted ' + esc(c.get('accepted')) + '</b>' if c.get('accepted') else ('<b>rejected ' + esc(c.get('rejected')) + '</b>' if c.get('rejected') else '<span class=mut>comparison</span>'))}</td>"
                                f"<td class='small'>{esc(c.get('user'))}</td><td class='small'>{esc(c.get('expanse'))}</td><td class='n'>{pc(c.get('value_change'), 1, True)}</td><td class='n'>{nm(c.get('delta_5y_pts'), 1)}</td></tr>"
                                for c in con) + "</tbody></table>")
         A.append(f"<p class='small'>Discount rate (WACC) {pc(m.get('wacc'), 2)} · terminal growth {pc(m.get('terminal_growth'), 2)}</p>")
@@ -2711,7 +2470,7 @@ def paths_html(t: str, u: dict) -> str:
         _, _, main, _ = build_models(t, uy)
         z = np.array([0.0])
         A0, B0 = main.paths(z, z)
-        props = [c for c in (uy.get("contrast") or []) if c.get("proposed") and c.get("cio", True)]
+        props = [c for c in (uy.get("contrast") or []) if c.get("proposed") and c.get("cio") is not False]
         A1 = B1 = None
         if props:
             _, _, mc, _ = build_models(t, uy, [o for c in props for o in (c.get("apply") or [])])

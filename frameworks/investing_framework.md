@@ -124,7 +124,7 @@ Each company is valued three ways and the results are always shown side by side.
   inputs (risk-free rate, beta, market return).
 - **Overrides vs proposals vs contrast:**
   - **Override:** a change to your input, made only for a clear sheet mistake or stale fact, with a reason and a ruling.
-  - **Proposal:** a change the CIO recommends, measured but **not applied** until you accept it in the Decisions page.
+  - **Proposal:** a change the CIO recommends, measured and shown in the CIO view, **not applied to your model** until you ask for it in a session (then applied at once, with a journal line). At most 5 per name, each ≥ 0.5pt on the 5y.
   - **Contrast:** Expanse evidence that differs from your input, measured for information and never proposed.
 - **Scenarios:** your Conservative / Base / Optimistic cases weighted **25 / 50 / 25**, with growth and margin moving
   together. A Monte Carlo over case positions gives P(5y > 15%).

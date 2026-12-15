@@ -114,13 +114,6 @@ ACTIONS = {
         "does": "A qualitative memo: would this name improve the portfolio vs the lowest-ranked holdings; size and funding source.",
         "writes": "companies/<T>/fit_memo.md.", "when": "Before adding a watchlist name.",
         "cli": "opencode run --agent cio \"Write a fit memo for TICKER\""},
-    "decide": {
-        "label": "Accept / Reject a proposal", "where": "Decisions · company page (Proposals)", "time": "≈10 s",
-        "does": "Accept: the proposed change becomes an override of your input (with your ruling) and the model reruns. Reject: it stays "
-                "as a comparison only. Undo returns it to a proposal.",
-        "writes": "companies/<T>/decisions.yaml + a journal line; never your Google sheet.",
-        "when": "When you agree (or disagree) with a CIO proposal.",
-        "cli": "uv run expanse decide TICKER accepted|rejected|reset \"item name\""},
 }
 
 GLOSSARY = [

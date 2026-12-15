@@ -89,10 +89,6 @@ def _actions():
         "news_some":     ("engine", lambda a: E + ["news", "--tickers", *a["tickers"]], "Refresh news"),
         "outcomes":      ("engine", lambda a: E + ["outcomes", a["ticker"]], "Rerun outcome tree"),
         "outcomes_all":  ("engine", lambda a: E + ["outcomes", *__import__("expanse.settings", fromlist=["x"]).speculative_tickers()], "Rerun outcome trees"),
-        "decide":        ("engine", lambda a: E + ["decide", a["ticker"], a["decision"], a["name"]] + (["--note", a["note"]] if a.get("note") else []),
-                          "Decision on proposal"),
-        "decide_many":   ("engine", lambda a: E + ["decide", a["ticker"], a["decision"], *a["names"]] + (["--note", a["note"]] if a.get("note") else []),
-                          "Decisions (all for this name)"),
         # agents (OpenCode), one at a time
         "agent_dcf":      ("agent", lambda a: agent(f"/dcf {a['ticker']} {a.get('note') or ''}".strip(), f"UI /dcf {a['ticker']}"), "DCF-only refresh (agent)"),
         "agent_earnings": ("agent", lambda a: agent(f"/earnings {a['ticker']} {a['period']} {a.get('note') or ''}".strip(), f"UI /earnings {a['ticker']} {a['period']}"), "Earnings review (agent)"),
@@ -111,14 +107,6 @@ def _actions():
     }
 
 
-def _item_names(t: str) -> set[str]:
-    p = root() / "companies" / t / "unified.yaml"
-    if not p.exists():
-        return set()
-    u = yaml.safe_load(p.read_text()) or {}
-    return {str(c.get("name")) for c in u.get("contrast") or [] if c.get("name")}
-
-
 def _validate(a: dict) -> dict:
     acts = _actions()
     if a.get("action") not in acts:
@@ -134,23 +122,6 @@ def _validate(a: dict) -> dict:
         if not re.match(r"^Q[1-4]-20\d\d$", p):
             raise ValueError("period must look like Q3-2026")
         out["period"] = p
-    if a["action"] in ("decide", "decide_many"):
-        if a.get("decision") not in ("accepted", "rejected", "reset"):
-            raise ValueError("decision must be accepted|rejected|reset")
-        out["decision"] = a["decision"]
-        # proposal names are validated against the company's own items (exact match), not by a character filter:
-        # they are passed as argv (never through a shell), and names contain ×, −, →, ~, $ …
-        known_names = _item_names(out["ticker"])
-        req = [a.get("name")] if a["action"] == "decide" else (a.get("names") or [])
-        if not isinstance(req, list) or not 1 <= len(req) <= 20:
-            raise ValueError("names: 1–20 proposals")
-        missing = [str(x) for x in req if str(x) not in known_names]
-        if missing:
-            raise ValueError(f"{out['ticker']}: no such item(s): {'; '.join(missing)[:200]}")
-        if a["action"] == "decide":
-            out["name"] = str(req[0])
-        else:
-            out["names"] = [str(x) for x in req]
     if a["action"] == "news_some":
         tl = a.get("tickers") or ([a["ticker"]] if a.get("ticker") else [])
         if not isinstance(tl, list) or not tl or len(tl) > 60:

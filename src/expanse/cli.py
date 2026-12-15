@@ -366,26 +366,6 @@ def cmd_pstress(args_):
         print(f"{sc['label']:42} value {sc['value_move']:+.1%} | 5y {sc['d5_0']:.1%} -> {sc['d5_1']:.1%} (core+satellite, {sc['covered_weight']:.0%} of portfolio)")
 
 
-def cmd_decide(args):
-    """expanse decide T <decision> "name" ["name" …]   (the older order  T "name" <decision>  is also accepted)."""
-    from .decide import decide
-    dec_words = ("accepted", "rejected", "reset")
-    parts = list(args.rest)
-    decision = next((x for x in parts if x in dec_words), None)
-    names = [x for x in parts if x not in dec_words]
-    if decision is None or not names:
-        sys.exit("usage: expanse decide TICKER accepted|rejected|reset \"item name\" [\"item 2\" …]")
-    for nm_ in names:
-        print(decide(args.ticker, nm_, decision, args.note))
-    if not args.no_rerun:
-        from . import refresh as R
-        lines = R.rerun(company_dir(args.ticker).name)
-        for line in lines:
-            print(line)
-        if any("-> exit" in ln and not ln.rstrip().endswith("exit 0") for ln in lines):
-            sys.exit("decision recorded, but the model rerun failed (see the log above)")
-
-
 def cmd_refresh(args):
     """Latest price -> model facts -> rerun unified (+ outcomes, + engine with --engine). One UI rebuild at the end."""
     from . import refresh as R
@@ -821,10 +801,6 @@ def main(argv=None):
     s.add_argument("--force", action="store_true"); s.add_argument("--days", type=int, default=14); s.set_defaults(fn=cmd_calendar)
     s = sp.add_parser("pstress", help="portfolio stress scenarios -> portfolio/stress.json")
     s.set_defaults(fn=cmd_pstress)
-    s = sp.add_parser("decide", help="accept / reject a proposed item (decisions.yaml) and rerun")
-    s.add_argument("ticker"); s.add_argument("rest", nargs="+", metavar="DECISION_AND_NAMES",
-                                             help="accepted|rejected|reset and one or more item names, in either order")
-    s.add_argument("--note"); s.add_argument("--no-rerun", action="store_true"); s.set_defaults(fn=cmd_decide)
     s = sp.add_parser("refresh", help="latest price -> facts -> rerun models (all holdings + watchlist by default)")
     s.add_argument("tickers", nargs="*"); s.add_argument("--all", action="store_true"); s.add_argument("--engine", action="store_true")
     s.add_argument("--no-rerun", action="store_true"); s.set_defaults(fn=cmd_refresh)
@@ -832,7 +808,7 @@ def main(argv=None):
     s.add_argument("tickers", nargs="*"); s.add_argument("--sleeve", action="store_true"); s.add_argument("--dry", action="store_true")
     s.add_argument("--tree", action="store_true", help="run the older four-branch outcomes.yaml even when speculative.yaml exists")
     s.set_defaults(fn=cmd_outcomes)
-    s = sp.add_parser("check", help="pre-export consistency check (verdicts vs runs, CIO view vs decisions, method labels)")
+    s = sp.add_parser("check", help="pre-export consistency check (CIO view vs rejected items, method labels, currency, stale estimates)")
     s.set_defaults(fn=cmd_check)
     s = sp.add_parser("screen", help="quick screen of watchlist names without DD (light pass, not a model)")
     s.add_argument("tickers", nargs="*"); s.set_defaults(fn=cmd_screen)
@@ -899,7 +875,7 @@ def main(argv=None):
     s.add_argument("--thesis-break", action="store_true"); s.set_defaults(fn=cmd_switch)
     args = ap.parse_args(argv)
     args.fn(args)
-    if args.cmd in ("unified", "run", "rank", "report", "journal", "apply", "gsheet", "quality", "outcomes", "refresh", "decide", "calendar", "pstress", "holdings", "news", "corner") and not getattr(args, "dry", False) \
+    if args.cmd in ("unified", "run", "rank", "report", "journal", "apply", "gsheet", "quality", "outcomes", "refresh", "calendar", "pstress", "holdings", "news", "corner") and not getattr(args, "dry", False) \
             and not __import__("os").environ.get("EXPANSE_NO_UI"):
         from .ui import rebuild_quietly
         rebuild_quietly()

@@ -90,7 +90,7 @@ Decision model = **unified DCF in your structure** (`frameworks/dcf.md` §0). Fi
 4. For the unified model: reviewers measure proposals with `uv run expanse ustress T "key=value;..."` and propose `contrast:` items.
    You rule on them with the same evidence standard for both sides. An accepted point becomes an `overrides:` entry (with
    `ruling:`) in `unified.yaml`; otherwise it stays as contrast. Default when unsure: your input (or, with no tab, the
-   Expanse-built input), and the change is kept as a `contrast:` item with `proposed: true` so the user can adopt it. Rerun `uv run expanse unified T`. List every override in the reply to the user.
+   Expanse-built input), and the change is kept as a `contrast:` item with `proposed: true` (CIO view; at most 5 per name, each ≥ 0.5pt 5y). the user adopts one by asking in a session (AGENTS.md "Changing your model"). Rerun `uv run expanse unified T`. List every override in the reply to the user.
 
 ## 5. Outputs
 1. `uv run expanse monitors T`. It turns the red-team falsification table into `monitors.yaml`. Review the parsed thresholds.

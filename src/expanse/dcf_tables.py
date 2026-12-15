@@ -145,7 +145,7 @@ def unified_tables(t: str, R: dict | None = None) -> dict:
         view["models"].append({"weight": w, "cases": {c: model_table(m, p) for c, p in CASES3.items()}, "inputs": inputs_table(m)})
     view["returns"] = returns_block(models, drift)
     out["views"]["user"] = view
-    props = [c for c in (u.get("contrast") or []) if c.get("proposed") and c.get("cio", True)]
+    props = [c for c in (u.get("contrast") or []) if c.get("proposed") and c.get("cio") is not False]
     if main.layout in ("equity", "nav"):
         props = []                       # one decision model (You 2026-12-14): no CIO view for these
     if props:

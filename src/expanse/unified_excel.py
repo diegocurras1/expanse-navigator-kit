@@ -228,7 +228,7 @@ def write_unified_workbook(path: Path, t: str, R: dict, res: dict) -> Path:
     try:
         from . import unified as U
         u_ = R["u"]
-        props = [c for c in (u_.get("contrast") or []) if c.get("proposed") and c.get("cio", True)]
+        props = [c for c in (u_.get("contrast") or []) if c.get("proposed") and c.get("cio") is not False]
         if props:
             _, _, cm, _ = U.build_models(t, u_, [o for c in props for o in (c.get("apply") or [])])
             ws2 = wb.create_sheet("CIO DCF")
