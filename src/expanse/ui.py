@@ -329,22 +329,29 @@ function rowsTable(rows,base){const ys=rows.year;const keys=Object.keys(rows).fi
  keys.forEach(k=>{h+='<tr><td><b>'+(LAB[k]||k)+'</b></td>'+rows[k].map((x,i)=>{const b=base&&base[k]?base[k][i]:null;const ch=b!=null&&x!=null&&Math.abs(x-b)>Math.max(1e-6,Math.abs(b)*1e-4);
   return '<td class="n'+(ch?' chg':'')+'"'+(ch?' title="your model: '+(PCT.has(k)?fmtP(b):fmtN(b,k==='discount_factor'?3:1))+'"':'')+'>'+(PCT.has(k)?fmtP(x):fmtN(x,k==='discount_factor'?3:1))+'</td>'}).join('')+'</tr>'});
  return h+'</tbody></table></div>'}
+function irrBisect(cf){let lo=-0.95,hi=3;const f=r=>{let s=0;for(let i=0;i<cf.length;i++)s+=cf[i]/Math.pow(1+r,i);return s};if(f(lo)*f(hi)>0)return null;for(let k=0;k<100;k++){const m=(lo+hi)/2;if(f(lo)*f(m)<=0)hi=m;else lo=m}return (lo+hi)/2}
+function toEur(r,d){return r==null?null:(1+r)*(1+d)-1}
+function pxKey(){return 'xf-px-'+location.pathname+'-'+(window.DCF_T||'')}
+function livePrice(R){const sv=localStorage.getItem(pxKey());const v=parseFloat(sv);return (sv!=null&&!isNaN(v)&&v>0)?v:R.price}
+function recalc(R,px){const V=R.vectors;if(!V)return null;const out={};for(const k in V.cases){const c=V.cases[k];const i5=irrBisect([-px].concat(c.flows5)),i10=irrBisect([-px].concat(c.flows10)),o={cagr_5y_eur:toEur(i5,V.drift),cagr_10y_eur:toEur(i10,V.drift)};out[k]=o}return out}
 function retTable(R,note){if(!R||!R.rows)return '';const cl=x=>x==null?'':(x>=0.15?'g':x<0?'b':'');
- let h='<div class="card small rets"><b>Expected value and returns (this view)</b> <span class="mut">price '+fmtN(R.price,2)+' '+DCF_CCY+'</span>'+
+ const px0=livePrice(R);const rc=recalc(R,px0);
+ let h='<div class="card small rets" id="retCard"><b>Expected value and returns (this view)</b> <span class="mut">price <input id="pxIn" type="number" step="any" value="'+px0+'" style="width:9em"> '+DCF_CCY+' <a href="#" id="pxRst" class="mut">reset to run price '+fmtN(R.price,2)+'</a></span>'+
   '<div class="tw"><table class="small"><thead><tr><th>Case</th><th class="n" title="scenario weight">Weight</th><th class="n" title="model value per share today">Value / share</th><th class="n" title="value ÷ price − 1">Upside</th>'+
   '<th class="n" title="yearly return over 5 years if the price reaches the model value in year 5 (FCF per share received meanwhile), in EUR">5y return / yr</th>'+
   '<th class="n" title="same over 10 years">10y return / yr</th><th class="n" title="yearly return if you buy today, hold forever and the company delivers exactly this model: the discount rate at which value = price">Long-run return / yr</th></tr></thead><tbody>'+
-  R.rows.map(r=>{const w=r.case.startsWith('Weighted');return '<tr'+(w?' class="sel"':'')+'><td>'+(w?'<b>'+r.case+'</b>':r.case)+'</td><td class="n">'+fmtP(r.probability)+'</td><td class="n">'+(w?'<b>':'')+fmtN(r.value_ps,2)+(w?'</b>':'')+'</td><td class="n '+cl(r.upside)+'">'+fmtP(r.upside)+'</td>'+
-   '<td class="n '+cl(r.cagr_5y_eur)+'">'+(w?'<b>':'')+fmtP(r.cagr_5y_eur)+(w?'</b>':'')+'</td><td class="n '+cl(r.cagr_10y_eur)+'">'+fmtP(r.cagr_10y_eur)+'</td><td class="n '+cl(r.long_run_eur)+'">'+(r.long_run_eur==null?'<span class="mut" title="the engine values the exit with a multiple: one long-run figure for the weighted case only">—</span>':fmtP(r.long_run_eur))+'</td></tr>'}).join('')+
-  '</tbody></table></div><div class="small mut">Price for a 15%/yr 5-year return: <b>'+fmtN(R.price_for_15pct,2)+'</b>. '+
+  R.rows.map(r=>{const w=r.case.startsWith('Weighted');const q=rc&&rc[r.case]||{};const u=r.value_ps/px0-1;const c5=rc?q.cagr_5y_eur:r.cagr_5y_eur;const c10=rc?q.cagr_10y_eur:r.cagr_10y_eur;return '<tr'+(w?' class="sel"':'')+'><td>'+(w?'<b>'+r.case+'</b>':r.case)+'</td><td class="n">'+fmtP(r.probability)+'</td><td class="n">'+(w?'<b>':'')+fmtN(r.value_ps,2)+(w?'</b>':'')+'</td><td class="n '+cl(u)+'" data-up>'+fmtP(u)+'</td>'+
+   '<td class="n '+cl(c5)+'" data-c5 data-case="'+esc2(r.case)+'">'+(w?'<b>':'')+fmtP(c5)+(w?'</b>':'')+'</td><td class="n '+cl(c10)+'" data-c10>'+fmtP(c10)+'</td><td class="n '+cl(r.long_run_eur)+'">'+(r.long_run_eur==null?'<span class="mut" title="the engine values the exit with a multiple: one long-run figure for the weighted case only">—</span>':fmtP(r.long_run_eur))+'</td></tr>'}).join('')+
+  '</tbody></table></div><div class="small mut"><span>'+(rc?'Upside and 5y / 10y update with the price you type (saved in this browser). Long-run return and the price for 15% stay at the run price (they need the engine). ':'')+'</span>Price for a 15%/yr 5-year return (run price): <b>'+fmtN(R.price_for_15pct,2)+'</b>. '+
   '<b>5y / 10y</b> = what you earn per year if the share price reaches this model&#39;s value by then. <b>Long-run</b> = what you earn per year holding forever if the company delivers exactly these cash flows (no price convergence needed). Green ≥ 15% hurdle, red &lt; 0.'+(note?'<br><b>'+note+'</b>':'')+'</div></div>';
  return h}
+function wirePx(R){const inp=document.getElementById('pxIn');if(!inp)return;const rerender=()=>dcfRender();inp.onchange=()=>{const v=parseFloat(inp.value);if(v>0){localStorage.setItem(pxKey(),String(v));rerender()}};const rs=document.getElementById('pxRst');if(rs)rs.onclick=e=>{e.preventDefault();localStorage.removeItem(pxKey());rerender()}}
 function dcfRender(){if(!window.DCF)return;const V=DCF.views;if(!DV)DV=Object.keys(V)[0];const v=V[DV];const el=document.getElementById('dcfBody');let h='';
  h+=retTable(v.returns,DV==='user'?v.cio_note:null);
  if(DV==='engine'){const c=v.cases[DC]||{};if(c.error){el.innerHTML='<div class="card">'+c.error+'</div>';return}
   h+='<p class="help">Explicit forecast years, then a terminal value: next-year owner FCF '+fmtN(c.terminal&&c.terminal.fcf_next)+' growing at '+fmtP(c.terminal&&c.terminal.growth)+
    ' with return on new capital '+fmtP(c.terminal&&c.terminal.ronic)+', discounted at '+fmtP(v.wacc)+'. The engine 5y/10y returns use an exit that blends this DCF with the company historical multiple.'+
-   (c.probability!=null?' Scenario weight '+fmtP(c.probability)+'.':'')+'</p>'+rowsTable(c.rows);el.innerHTML=h;return}
+   (c.probability!=null?' Scenario weight '+fmtP(c.probability)+'.':'')+'</p>'+rowsTable(c.rows);el.innerHTML=h;wirePx(v.returns);return}
  v.models.forEach((m,mi)=>{const c=m.cases[DC];const base=DV==='cio'?(V.user.models[mi]||{}).cases?.[DC]?.rows:null;
   if(m.part){h+='<h3>Part: '+m.part+' — '+c.layout+' structure ('+(c.source==='bank'?'bank model: distributable earnings at the cost of equity':'operating DCF at the WACC')+')</h3>'}
   else if(v.models.length>1)h+='<h3>'+(mi===0?'Main model':'Cross-check')+' — '+c.layout+' structure ('+(c.source==='user'?'your sheet':c.source==='broker'?'Expanse-built broker model: accounts, balances × rate spread, commissions, costs, required capital':c.source==='bank'?'Expanse-built digital-bank model: customers, credit book, deposits, rate, cost of risk, cost to serve, required equity':c.source==='holdco'?'Expanse-built holding-company model: look-through earnings by segment, reinvestment, central costs':'Expanse-built')+'), weight '+fmtP(m.weight)+'</h3>';
@@ -373,7 +380,7 @@ function dcfRender(){if(!window.DCF)return;const V=DCF.views;if(!DV)DV=Object.ke
     Object.keys(I.growth).map(k=>'<tr class="'+(k===DC?'sel':'')+'"><td>'+k+'</td>'+(I.growth[k]||[]).map(x=>'<td class="n">'+fmtP(x)+'</td>').join('')+'<td class="n">'+fmtP(I.margin_end[k])+'</td></tr>').join('')+'</tbody></table>'}
    else{h+='<table class="small"><thead><tr><th>Case</th><th>Reinvestment rate by period</th><th>ROIC by period</th></tr></thead><tbody>'+Object.keys(I.rr).map(k=>'<tr class="'+(k===DC?'sel':'')+'"><td>'+k+'</td><td>'+(I.rr[k]||[]).map(fmtP).join(' · ')+'</td><td>'+((I.roic||{})[k]||[]).map(fmtP).join(' · ')+'</td></tr>').join('')+'</tbody></table>'}
    h+='</details>'}});
- el.innerHTML=h}
+ el.innerHTML=h;wirePx(v.returns)}
 window.addEventListener('load',()=>{if(window.DCF)dcfRender()});
 
 /* holdings editor */

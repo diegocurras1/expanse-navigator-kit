@@ -111,6 +111,30 @@ def _implied_case(models, name, price) -> float | None:
     return (lo + hi) / 2
 
 
+def _cash_vectors(models, drift: float) -> dict:
+    """Price-independent cash vectors per scenario and weighted, from the same flows() the engine uses.
+    Each: 'flows5' / 'flows10' = per-share cash for years 1..N incl. the exit value at N (price currency, before FX).
+    The browser re-prices a typed price by replacing only the t=0 outflow: -price. IRR is then solved in the browser.
+    At the run's own price this reproduces the engine's 5y / 10y returns."""
+    def vec(cf):
+        return [float(x) for x in np.asarray(cf)[0][1:]]
+    out = {"cases": {}, "drift": drift, "price_run": models[0][0].price}
+    for name, p in U.SCEN.items():
+        pos = np.array([U.POS[name]], float)
+        f5 = np.zeros(5); f10 = np.zeros(10)
+        for m, w in models:
+            r = m.value(pos, pos)
+            f5 += w * np.asarray(m.flows(r, 5, 0.0))[0, 1:]
+            f10 += w * np.asarray(m.flows(r, 10, 0.0))[0, 1:]
+        out["cases"][name] = {"probability": p, "flows5": [float(x) for x in f5], "flows10": [float(x) for x in f10]}
+    # weighted (probability-weighted cash vectors)
+    w5 = np.zeros(5); w10 = np.zeros(10)
+    for name, p in U.SCEN.items():
+        w5 += p * np.array(out["cases"][name]["flows5"]); w10 += p * np.array(out["cases"][name]["flows10"])
+    out["cases"]["Weighted 25/50/25"] = {"probability": 1.0, "flows5": [float(x) for x in w5], "flows10": [float(x) for x in w10]}
+    return out
+
+
 def returns_block(models, drift: float) -> dict:
     """Expected returns of one view, per scenario and probability-weighted: value per share, upside, 5y and 10y return
     per year (price converges to the model value at year N, FCF per share received meanwhile), long-run return per year
@@ -131,7 +155,7 @@ def returns_block(models, drift: float) -> dict:
                  "cagr_5y_eur": _r(w["cagr_5y_eur"]), "cagr_10y_eur": _r(w["cagr_10y_eur"]),
                  "long_run_eur": _r(to_eur(lr, drift)) if lr == lr else None})
     p15 = U._price_for(models, 0.15, drift)
-    return {"price": price, "rows": rows, "price_for_15pct": _r(p15, 4), "drift": drift}
+    return {"price": price, "rows": rows, "price_for_15pct": _r(p15, 4), "drift": drift, "vectors": _cash_vectors(models, drift)}
 
 
 def unified_tables(t: str, R: dict | None = None) -> dict:
