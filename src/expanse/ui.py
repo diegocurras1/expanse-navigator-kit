@@ -2157,6 +2157,23 @@ def _kv(label, value, sub="", cls="") -> str:
     return f"<div><div class='l'>{label}</div><div class='v {cls}'>{value}</div><div class='s'>{sub}</div></div>"
 
 
+_LOCAL_PATH = re.compile(r"`?(?:\.\./)?notes folder/[^`\n)\]]*`?|`?(?:\.\./)?(?:sources|companies|research|frameworks|portfolio)/[^\s`)\],;]+`?"
+                         r"|`?[\w.-]+\.(?:pdf|docx|webp|png|jpe?g|txt|json|yaml|xlsx|csv|md)`?")
+_LOCAL_NAME = re.compile(r"(?:the user|You)(?:'s|’s|')? notes folder(?: folder)?|\bnotes folder\b")
+
+
+def _local_mask(txt: str) -> str:
+    return _LOCAL_NAME.sub("own files", _LOCAL_PATH.sub("[source file]", txt))
+
+
+def _research_text(txt: str) -> str:
+    """Research markdown for display. In the Reader edition, local file names and paths (your source folders, the
+    repo's sources/ files) become '[source file]' so the citations stay but nothing local leaks."""
+    if not READER:
+        return txt
+    return _local_mask(txt)
+
+
 def _live_view(t: str, view: str) -> dict:
     """Current unified tables for one view: {'price', 'vectors'} for the browser's live recalculation (empty if none)."""
     try:
@@ -2422,7 +2439,7 @@ def company_page(r: dict, out: Path) -> str:
             f"<b class='n'>{esc((q['factors'].get(f) or {}).get('score'))}</b></div>" for f in FACTORS) + "</div>")
         for f in FACTORS:
             fx = q["factors"].get(f) or {}
-            ev = "".join(f"<li>{esc(x.get('text'))} <span class='small mut'>[{esc(x.get('source'))}]</span></li>" for x in fx.get("evidence") or [])
+            ev = "".join(f"<li>{esc(_research_text(str(x.get('text'))))} <span class='small mut'>[{esc(_research_text(str(x.get('source'))))}]</span></li>" for x in fx.get("evidence") or [])
             Q.append(f"<details class='adv'><summary>{FACTOR_LABEL[f]} — {esc(fx.get('score'))}/5</summary><ul class='small'>{ev}</ul>"
                      f"<div class='small'><b>Why not higher:</b> {esc(fx.get('why_not_higher'))}</div><div class='small'><b>Why not lower:</b> {esc(fx.get('why_not_lower'))}</div></details>")
         tabs.append(("quality", "Quality", "".join(Q)))
@@ -2441,11 +2458,11 @@ def company_page(r: dict, out: Path) -> str:
     if th.exists():
         txt = re.sub(r"### 2026-01-01\n(- \*\*[^\n]*:\*\*\s*\n)+", "", th.read_text())
         if re.search(r"^##+ 20\d\d", txt, re.M):
-            TM.append("<h2>Thesis log</h2>" + help_text("Dated entries, newest decisions at each review.") + f"<div class='md'>{md_to_html(txt)}</div>")
+            TM.append("<h2>Thesis log</h2>" + help_text("Dated entries, newest decisions at each review.") + f"<div class='md'>{md_to_html(_research_text(txt))}</div>")
     cl = cd / "changelog.md"
     if cl.exists():
         TM.append("<details class='adv' id='changelog'><summary>Change log between runs (new facts · price moves · corrections · changed / unchanged assumptions)</summary>"
-                  f"<div class='md'>{md_to_html(cl.read_text()[-20000:])}</div></details>")
+                  f"<div class='md'>{md_to_html(_research_text(cl.read_text()[-20000:]))}</div></details>")
     if TM:
         tabs.append(("thesis", "Thesis & monitors", "".join(TM)))
 
@@ -2456,14 +2473,13 @@ def company_page(r: dict, out: Path) -> str:
                             ("redteam.md", "Red team (bear case)", "The strongest evidence-based case against, and an audit of the model for optimism.")):
         p = cd / fn
         if p.exists():
-            R.append(f"<details class='adv'{' open' if fn == 'research.md' else ''}><summary>{label} <span class='small mut'>— {expl}</span></summary><div class='md'>{md_to_html(p.read_text())}</div></details>")
+            R.append(f"<details class='adv'{' open' if fn == 'research.md' else ''}><summary>{label} <span class='small mut'>— {expl}</span></summary><div class='md'>{md_to_html(_research_text(p.read_text()))}</div></details>")
     rul = sorted(cd.glob("rulings_*.md"))
     if rul:
         R.append("<details class='adv'><summary>Rulings <span class='small mut'>— how disagreements between red team, bull case and model were settled</span></summary>"
-                 + "".join(f"<div class='md'>{md_to_html(p.read_text())}</div>" for p in rul[::-1]) + "</details>")
-    if R:
-        if not READER:
-            tabs.append(("research", "Research", "".join(R)))
+                 + "".join(f"<div class='md'>{md_to_html(_research_text(p.read_text()))}</div>" for p in rul[::-1]) + "</details>")
+    if R:      # in the Reader edition too (2026-12-16, You): research text with local file paths masked
+        tabs.append(("research", "Research", "".join(R)))
 
     # ---------------------------------------------------------------- Files
     F = []
