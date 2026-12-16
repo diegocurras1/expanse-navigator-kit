@@ -60,7 +60,7 @@ def model_table(m, pos: float) -> dict:
     if m.layout == "standard":
         rev = r["revenue"][0]
         rows.update(revenue=rev, growth=A[0], margin=B[0], ebit=r["ebit"][0], tax_rate=m.tax, nopat=r["nopat"][0],
-                    da=rev * m.da, capex=rev * m.capex, nwc=rev * m.nwc_at(z)[0])
+                    da=rev * m.da, capex=rev * np.atleast_2d(m.capex_for(A))[0], nwc=rev * m.nwc_at(z)[0])
     else:
         rows.update(nopat=r["nopat"][0], reinvestment_rate=A[0], roic=B[0], growth=r["growth"][0], reinvestment=r["reinvestment"][0],
                     wacc_path=r["W"])

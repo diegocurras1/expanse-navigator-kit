@@ -250,8 +250,8 @@ def apply_overrides(d: dict, ovs: list[dict]) -> dict:
             what = k.split(".", 1)[1]
             table = {"growth": "growth_cases", "margin": "margin_cases", "rr": "rr_cases", "roic": "roic_cases"}[what]
             for c in CASES:
-                if c not in d[table]:
-                    continue
+                if c not in d[table] or (table, c) in d.get("_fixed_cases", set()):
+                    continue     # an absolute case (case.<table>.<Case>) is never shifted, whatever the order
                 if table == "margin_cases":
                     d[table][c] = d[table][c] + float(val)
                 else:
@@ -289,8 +289,14 @@ def apply_overrides(d: dict, ovs: list[dict]) -> dict:
             d["_lease_new_stores"] = val
         elif k.startswith("setpath."):
             # setpath.<tax|capex_pct|da_pct|nwc_pct> = {year: value}: anchors in UNIFIED years (year 1 = base_year + 1),
-            # linear between anchors, flat after the last; replaces that standard-model path for every case
+            # linear between anchors, flat after the last, untouched before the first; replaces that path for every case
             d.setdefault("_setpath_ov", {})[k.split(".", 1)[1]] = val
+        elif k == "capex_follows_growth":
+            # {from: year, ref_growth: {year: g}} (standard model): from that year, each case's net investment
+            # (capex - D&A) = the capex path's net investment x (case growth / ref growth). ref_growth = the growth
+            # the capex path was sized for (here your Base). Years before 'from' keep the path. Per case, so a
+            # slower case also needs less capex (2026-12-16, EXMP CIO view).
+            d["_capex_follow"] = val
         elif k.startswith("scale."):
             # scale.<tax|capex_pct|da_pct|nwc_pct> multiplies that standard-model path
             name = k.split(".", 1)[1]
@@ -346,7 +352,12 @@ class Model:
                 ys = sorted(int(y) for y in anchors)
                 vals = [float(anchors[y] if y in anchors else anchors[str(y)]) for y in ys]
                 attr = {"tax": "tax", "capex_pct": "capex", "da_pct": "da", "nwc_pct": "nwc"}[name]
-                setattr(self, attr, np.interp(np.arange(1, self.N + 1), ys, vals))
+                yrs = np.arange(1, self.N + 1)
+                new = np.interp(yrs, ys, vals)
+                if ys[0] > 1:   # years before the first anchor keep the existing path (2026-12-16: np.interp held the
+                    cur = np.broadcast_to(np.asarray(getattr(self, attr), float), (self.N,))   # first anchor backwards)
+                    new = np.where(yrs < ys[0], cur, new)
+                setattr(self, attr, new)
                 if attr == "nwc":
                     self.nwc_tab = None
         else:
@@ -423,6 +434,19 @@ class Model:
                 else:
                     tab[c] = new
 
+    def capex_for(self, A: np.ndarray) -> np.ndarray:
+        """Capex % of revenue for growth paths A (n, N): the capex path, or (capex_follows_growth) D&A + net
+        investment scaled by case growth / reference growth from the chosen year on."""
+        cf = self.d.get("_capex_follow")
+        if not cf:
+            return self.capex
+        ref = np.asarray([float(x) for x in cf["ref_growth"]], float) if isinstance(cf["ref_growth"], list) \
+            else self._anchor_path(cf["ref_growth"])
+        yrs = np.arange(1, self.N + 1)
+        ratio = np.where(ref > 0, A / np.where(ref > 0, ref, 1.0), 1.0)
+        follow = self.da + (self.capex - self.da) * ratio
+        return np.where(yrs >= int(cf["from"]), follow, self.capex)
+
     def _anchor_path(self, anchors: dict) -> np.ndarray:
         ys = sorted(int(y) for y in anchors)
         vals = [float(anchors[y] if y in anchors else anchors[str(y)]) for y in ys]
@@ -478,7 +502,7 @@ class Model:
             rev = self.base * np.cumprod(1 + A, axis=1)
             nopat = rev * B * (1 - self.tax)
             nwc = self.nwc_at(pa)
-            fcf = nopat + rev * self.da - rev * self.capex - rev * nwc
+            fcf = nopat + rev * self.da - rev * self.capex_for(A) - rev * nwc
             lns = self.d.get("_lease_new_stores")
             if lns:
                 sss = self._anchor_path(lns["sss"])

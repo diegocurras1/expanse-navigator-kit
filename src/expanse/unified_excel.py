@@ -92,6 +92,7 @@ def _dcf_sheet(ws, m, title: str):
         for k, rr in R.items():
             ws.cell(rr, 1, labels[k])
         _inp(ws, R["revenue"], 2, m.base)
+        CX = np.atleast_2d(m.capex_for(A))[0]      # per-case capex (capex_follows_growth), else the capex path
         for t in range(1, N + 1):
             c, p = C(t), C(t - 1)
             _inp(ws, R["growth"], 2 + t, A[t - 1])
@@ -100,7 +101,7 @@ def _dcf_sheet(ws, m, title: str):
             ws[f"{c}{R['ebit']}"] = f"={c}{R['revenue']}*{c}{R['margin']}"
             _inp(ws, R["tax"], 2 + t, m.tax[t - 1])
             ws[f"{c}{R['nopat']}"] = f"={c}{R['ebit']}*(1-{c}{R['tax']})"
-            _inp(ws, R["capex"], 2 + t, m.capex[t - 1])
+            _inp(ws, R["capex"], 2 + t, CX[t - 1])
             _inp(ws, R["da"], 2 + t, m.da[t - 1])
             _inp(ws, R["nwc"], 2 + t, float(m.nwc_at(np.array([0.0]))[0][t - 1]))
             ws[f"{c}{R['fcf']}"] = (f"={c}{R['nopat']}+{c}{R['revenue']}*{c}{R['da']}-{c}{R['revenue']}*{c}{R['capex']}"
