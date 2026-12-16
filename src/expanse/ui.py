@@ -331,9 +331,12 @@ function rowsTable(rows,base){const ys=rows.year;const keys=Object.keys(rows).fi
  return h+'</tbody></table></div>'}
 function irrBisect(cf){let lo=-0.95,hi=3;const f=r=>{let s=0;for(let i=0;i<cf.length;i++)s+=cf[i]/Math.pow(1+r,i);return s};if(f(lo)*f(hi)>0)return null;for(let k=0;k<100;k++){const m=(lo+hi)/2;if(f(lo)*f(m)<=0)hi=m;else lo=m}return (lo+hi)/2}
 function toEur(r,d){return r==null?null:(1+r)*(1+d)-1}
-function pxKey(){return 'xf-px-'+location.pathname+'-'+(window.DCF_T||'')}
-function livePrice(R){const sv=localStorage.getItem(pxKey());const v=parseFloat(sv);return (sv!=null&&!isNaN(v)&&v>0)?v:R.price}
+function pxKey(t){return 'xf-px-'+(t||window.DCF_T||location.pathname)}
+function livePrice(R){const sv=localStorage.getItem(pxKey(R.t));const v=parseFloat(sv);return (sv!=null&&!isNaN(v)&&v>0)?v:R.price}
 function recalc(R,px){const V=R.vectors;if(!V)return null;const out={};for(const k in V.cases){const c=V.cases[k];const i5=irrBisect([-px].concat(c.flows5)),i10=irrBisect([-px].concat(c.flows10)),o={cagr_5y_eur:toEur(i5,V.drift),cagr_10y_eur:toEur(i10,V.drift)};out[k]=o}return out}
+function liveRow(el,V,run){if(!V)return;const px=livePrice({price:run,t:el.dataset.t});const rc=recalc({vectors:V,price:run},px);const q=rc['Weighted 25/50/25']||{};const v=parseFloat(el.dataset.val);const u=v/px-1;const cls=x=>x==null?'':(x>=0.15?'g':x<0?'b':'');const scope=el.closest('tr')||el.parentElement;const put=(k,x,txt)=>{scope.querySelectorAll('[data-k='+k+']').forEach(c=>{c.textContent=txt!=null?txt:fmtP(x);if(x!=null&&k!=='px')c.className=(c.className.split(' ').filter(z=>!/^[gb]$/.test(z)).join(' ')+' '+cls(x)).trim()})};put('up',u);put('c5',q.cagr_5y_eur);put('c10',q.cagr_10y_eur);put('px',null,fmtN(px,2))}
+function liveAll(){document.querySelectorAll('[data-live]').forEach(el=>{try{const V=JSON.parse(el.dataset.vec);liveRow(el,V,parseFloat(el.dataset.run))}catch(e){}})}
+window.addEventListener('DOMContentLoaded',liveAll);
 function retTable(R,note){if(!R||!R.rows)return '';const cl=x=>x==null?'':(x>=0.15?'g':x<0?'b':'');
  const px0=livePrice(R);const rc=recalc(R,px0);
  let h='<div class="card small rets" id="retCard"><b>Expected value and returns (this view)</b> <span class="mut">price <input id="pxIn" type="number" step="any" value="'+px0+'" style="width:9em"> '+DCF_CCY+' <a href="#" id="pxRst" class="mut">reset to run price '+fmtN(R.price,2)+'</a></span>'+
@@ -345,7 +348,7 @@ function retTable(R,note){if(!R||!R.rows)return '';const cl=x=>x==null?'':(x>=0.
   '</tbody></table></div><div class="small mut"><span>'+(rc?'Upside and 5y / 10y update with the price you type (saved in this browser). Long-run return and the price for 15% stay at the run price (they need the engine). ':'')+'</span>Price for a 15%/yr 5-year return (run price): <b>'+fmtN(R.price_for_15pct,2)+'</b>. '+
   '<b>5y / 10y</b> = what you earn per year if the share price reaches this model&#39;s value by then. <b>Long-run</b> = what you earn per year holding forever if the company delivers exactly these cash flows (no price convergence needed). Green ≥ 15% hurdle, red &lt; 0.'+(note?'<br><b>'+note+'</b>':'')+'</div></div>';
  return h}
-function wirePx(R){const inp=document.getElementById('pxIn');if(!inp)return;const rerender=()=>dcfRender();inp.onchange=()=>{const v=parseFloat(inp.value);if(v>0){localStorage.setItem(pxKey(),String(v));rerender()}};const rs=document.getElementById('pxRst');if(rs)rs.onclick=e=>{e.preventDefault();localStorage.removeItem(pxKey());rerender()}}
+function wirePx(R){const inp=document.getElementById('pxIn');if(!inp)return;const rerender=()=>dcfRender();inp.onchange=()=>{const v=parseFloat(inp.value);if(v>0){localStorage.setItem(pxKey(),String(v));rerender();liveAll()}};const rs=document.getElementById('pxRst');if(rs)rs.onclick=e=>{e.preventDefault();localStorage.removeItem(pxKey());rerender()}}
 function dcfRender(){if(!window.DCF)return;const V=DCF.views;if(!DV)DV=Object.keys(V)[0];const v=V[DV];const el=document.getElementById('dcfBody');let h='';
  h+=retTable(v.returns,DV==='user'?v.cio_note:null);
  if(DV==='engine'){const c=v.cases[DC]||{};if(c.error){el.innerHTML='<div class="card">'+c.error+'</div>';return}
@@ -367,12 +370,12 @@ function dcfRender(){if(!window.DCF)return;const V=DCF.views;if(!DV)DV=Object.ke
    else{h+='<div class="card small"><b>NAV method</b><br>Value today = NAV per share '+fmtN(b.nav_0_ps,2)+' × (1 − '+fmtP(b.value_discount)+') = <b>'+fmtN(b.value_ps,2)+' '+DCF_CCY+'</b><br>Exit at NAV × (1 − '+fmtP(t.exit_discount)+')</div>'}
    h+='<div class="card small"><b>Discount rate: cost of equity</b><table class="small">'+[['Risk-free rate',w.rf,1],['Beta',w.beta,0],['Market return',w.market_return,1],['Cost of equity',w.cost_of_equity,1]].filter(r=>r[1]!=null).map(r=>'<tr><td>'+r[0]+'</td><td class="n">'+(r[2]?fmtP(r[1]):fmtN(r[1],2))+'</td></tr>').join('')+
     '</table><div class="mut">No WACC: deposits, client balances and holdings are raw material for this business, not financing.</div></div></div>';return}
-  const t=c.terminal,b=c.bridge,w=c.wacc;
+  const t=c.terminal,b=c.bridge,w=c.wacc;const px0=livePrice({price:b.price});
   h+='<div class="grid g3" style="margin-top:10px"><div class="card small"><b>Terminal value</b><br>Final-year FCF × (1 + '+fmtP(t.growth)+') ÷ (WACC − growth) = '+fmtN(t.tv)+
    '<br>Present value '+fmtN(t.pv_tv)+' = <b>'+fmtP(t.share_of_ev)+'</b> of enterprise value</div>'+
    '<div class="card small"><b>From enterprise value to value per share</b><table class="small">'+
    [['PV of yearly free cash flows',b.sum_pv],['+ PV of terminal value',b.pv_tv],['= Enterprise value',b.ev],['− Debt',b.debt],['+ Cash',b.cash],['− Other claims',b.other_claims],['= Equity value',b.equity],['÷ Diluted shares (m)',b.shares]].map(r=>'<tr><td>'+r[0]+'</td><td class="n">'+fmtN(r[1])+'</td></tr>').join('')+
-   '<tr><td><b>= Value per share</b>'+(b.to_price_ccy!==1?' (× '+fmtN(b.to_price_ccy,4)+' to price ccy)':'')+'</td><td class="n"><b>'+fmtN(b.value_ps,2)+' '+DCF_CCY+'</b></td></tr><tr><td class="mut">Price</td><td class="n mut">'+fmtN(b.price,2)+'</td></tr></table></div>'+
+   '<tr><td><b>= Value per share</b>'+(b.to_price_ccy!==1?' (× '+fmtN(b.to_price_ccy,4)+' to price ccy)':'')+'</td><td class="n"><b>'+fmtN(b.value_ps,2)+' '+DCF_CCY+'</b></td></tr><tr><td class="mut" title="the price you type above (saved in this browser), else the run price">Price</td><td class="n mut" data-bridge-px>'+fmtN(px0,2)+'</td></tr><tr><td class="mut">Upside to value</td><td class="n mut" data-bridge-up>'+fmtP(b.value_ps/px0-1)+'</td></tr></table></div>'+
    '<div class="card small"><b>Discount rate (WACC)</b><table class="small">'+
    [['Risk-free rate',w.rf,1],['Beta',w.beta,0],['Market return',w.market_return,1],['Cost of equity',w.cost_of_equity,1],['Cost of debt (pre-tax)',w.cost_of_debt,1],['Tax',w.tax,1],['Equity weight',w.e_weight,1],['WACC',w.wacc,1]].filter(r=>r[1]!=null).map(r=>'<tr><td>'+r[0]+'</td><td class="n">'+(r[2]?fmtP(r[1]):fmtN(r[1],2))+'</td></tr>').join('')+'</table></div></div>';
   const I=m.inputs;if(I){h+='<details class="adv"><summary>Your five cases (inputs as used, after facts and overrides)</summary>';
@@ -882,14 +885,16 @@ def rank_table(rows: list[dict], tid: str, held: bool) -> str:
                 + f"<td class='small'>{esc(r.get('sector'))}</td><td class='n'>{nm(v['q'], 0)}</td><td class='n'>{nm(v['price'], 2)}</td>"
                 + na * 9 + f"<td><span class='pill {esc(v['conf'])}'>{esc(v['conf'] or '—')}</span></td><td class='small mut'>speculative model</td></tr>")
             continue
+        _lv = _live_view(t, "user") if company_dir(t).exists() else {}
+        _lattr = (f" data-live data-t='{esc(t)}' data-run='{_lv.get('price') or 0}' data-val='{v.get('value') or 0}' data-vec='{esc(json.dumps(_lv.get('vectors') or {}))}'" if _lv.get("vectors") else "")
         body.append(
-            "<tr>" + f"<td><b>{link}</b></td><td>{esc(r.get('name'))}</td><td><span class='pill {esc(r.get('sleeve'))}'>{esc(r.get('sleeve'))}</span></td>"
+            f"<tr{_lattr}>" + f"<td><b>{link}</b></td><td>{esc(r.get('name'))}</td><td><span class='pill {esc(r.get('sleeve'))}'>{esc(r.get('sleeve'))}</span></td>"
             + (f"<td class='n' data-v='{r.get('weight', 0)}' title='snapshot {pc(r.get('weight_snapshot', r.get('weight')))}'>{pc(r.get('weight'))}"
                + (f"<div class='small {'g' if r['weight'] > r['weight_snapshot'] else 'b'}'>{'+' if r['weight'] > r['weight_snapshot'] else ''}{100 * (r['weight'] - r['weight_snapshot']):.1f} pt</div>"
                   if r.get("weight_snapshot") is not None and abs(r["weight"] - r["weight_snapshot"]) >= 0.001 else "") + "</td>" if held else "")
             + f"<td class='small'>{esc(r.get('sector'))}{_sug_badge(r)}</td><td class='n'>{nm(v['q'], 0)}</td>"
-            + f"<td class='n'>{nm(v['price'], 2)}</td><td class='n'>{nm(v['value'], 1)}</td><td class='n'>{pc(v['upside'], 0, True)}</td>"
-            + td_ret(v["user5"]) + td_ret(v["userLR"])
+            + f"<td class='n'>{nm(v['price'], 2)}</td><td class='n'>{nm(v['value'], 1)}</td><td class='n' data-k='up'>{pc(v['upside'], 0, True)}</td>"
+            + td_ret(v["user5"]).replace('<td class="n', '<td data-k="c5" class="n', 1) + td_ret(v["userLR"])
             + (td_ret(cio5) if v.get("has_cio") else "<td class='n mut'>=</td>")
             + (td_ret(ciolr) if v.get("has_cio") else "<td class='n mut'>=</td>")
             + td_ret(v["eng5"]) + f"<td class='n'>{pc(v['p15'], 0)}</td><td class='n'>{nm(v['bz15'], 1)}</td>"
@@ -1329,10 +1334,10 @@ def build_models(D: dict) -> str:
         uy = load_yaml(company_dir(t) / "unified.yaml") or {}
         src = "holdco NAV (engine)" if not uy else (f"{uy.get('main')} · " + ("your sheet" if uy.get("main_source", "user") == "user" else "Expanse-built")
                                                    + (f" + {uy['cross_check']['model']} cross-check" if uy.get("cross_check") else ""))
-        rows.append(f"<tr><td><a href='c/{t}.html#dcf'><b>{esc(t)}</b></a> <span class='small mut'>{esc(r.get('name'))}</span></td>"
+        rows.append(f"<tr><td><a href='c/{t}.html#valuation'><b>{esc(t)}</b></a> <span class='small mut'>{esc(r.get('name'))}</span></td>"
                     f"<td>{'held' if r['held'] else 'watchlist'}</td><td class='small'>{esc(src)}</td>"
                     f"{td_ret(v.get('user5'))}{td_ret(v.get('cio5') if v.get('has_cio') else None) if v.get('has_cio') else '<td class=\'n mut\'>=</td>'}{td_ret(v.get('eng5'))}"
-                    f"<td class='n'>{nm(v.get('value'), 1)}</td><td class='n'>{nm(v.get('price'), 2)}</td><td class='small'><a href='c/{t}.html#dcf'>open DCF →</a></td></tr>")
+                    f"<td class='n'>{nm(v.get('value'), 1)}</td><td class='n'>{nm(v.get('price'), 2)}</td><td class='small'><a href='c/{t}.html#valuation'>open DCF →</a></td></tr>")
     th = ("<div class='tw'><table class='sort'><thead><tr><th>Name</th><th></th><th>Model structure</th><th class='n'>Your model 5y</th><th class='n'>CIO 5y</th>"
           "<th class='n'>Engine 5y</th><th class='n'>Value / share</th><th class='n'>Price</th><th></th></tr></thead><tbody>")
     hr = [x for x in rows if "<td>held</td>" in x]
@@ -2152,6 +2157,15 @@ def _kv(label, value, sub="", cls="") -> str:
     return f"<div><div class='l'>{label}</div><div class='v {cls}'>{value}</div><div class='s'>{sub}</div></div>"
 
 
+def _live_view(t: str, view: str) -> dict:
+    """Current unified tables for one view: {'price', 'vectors'} for the browser's live recalculation (empty if none)."""
+    try:
+        from .dcf_tables import unified_tables
+        return (unified_tables(t)["views"].get(view) or {}).get("returns") or {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def company_page(r: dict, out: Path) -> str:
     t = r["ticker"]
     cd = company_dir(t)
@@ -2174,6 +2188,7 @@ def company_page(r: dict, out: Path) -> str:
         hurdle_note = "clears the 15% hurdle" if (v.get("user5") or -1) >= HURDLE else "below the 15% hurdle"
         cio5 = v["cio5"] if v.get("has_cio") else None
         cards = []
+        _lv_ov = _live_view(t, "user") if company_dir(t).exists() else {}
         ms_ = (load_yaml(cd / "unified.yaml") or {}).get("main_source") if u else None
         src = "engine" if not u else (ms_ if ms_ in ("expanse", "broker", "bank", "holdco") else "user")
         if u and str(u.get("variant", "")) in ("bank_distributable", "broker_owner_earnings", "holdco_de", "holdco_nav_compounding"):
@@ -2194,13 +2209,16 @@ def company_page(r: dict, out: Path) -> str:
                       _kv("Upside / downside", f"{nm(z.get('upside_x'), 1)}x / −{pc(z.get('downside_loss'), 0)}", "multibagger payoff vs failure loss (10 years)"),
                       _kv("Scenario model, 10y/yr", pc(OT["cagr_10y_eur"]), "probability-weighted, EUR (the basket carries the sleeve)", ret_cls(OT["cagr_10y_eur"]))]
         else:
-            cards += [_kv(f"Expected return · {mlabel}", pc(v.get("user5") if v.get("user5") is not None else v.get("eng5")), f"per year over 5 years, EUR · {hurdle_note}", ret_cls(v.get("user5"))),
+            _lwrap = (f"<span data-k='c5'>" + "{}" + "</span>")
+            cards += [_kv(f"Expected return · {mlabel}", _lwrap.format(pc(v.get("user5") if v.get("user5") is not None else v.get("eng5"))), f"per year over 5 years, EUR · {hurdle_note}", ret_cls(v.get("user5"))),
                       (_kv("Method", {"bank_distributable": "bank", "broker_owner_earnings": "broker", "holdco_de": "holdco DE",
                                        "holdco_nav_compounding": "NAV"}[src], "one decision model fitted to the business; alternatives in the contrast table")
                        if src in ("bank_distributable", "broker_owner_earnings", "holdco_de", "holdco_nav_compounding") else
                        _kv("With CIO proposals", pc(cio5) if cio5 is not None else "= yours", "your model with the CIO proposals (read-only)" if cio5 is not None else "no changes proposed", ret_cls(cio5) if cio5 is not None else "")),
-                      _kv("Value per share", f"{nm(v.get('value'), 1)}", f"vs price {nm(price, 2)} {esc(ccy)} → {pc(v.get('upside'), 0, True)}"),
+                      _kv("Value per share", f"{nm(v.get('value'), 1)}", f"vs price <span data-k='px'>{nm(price, 2)}</span> {esc(ccy)} → <span data-k='up'>{pc(v.get('upside'), 0, True)}</span>"),
                       _kv("Buy below (for 15%)", nm(bz.get("price_for_15pct"), 1), "price where your model returns 15% a year")]
+        if (_lv_ov or {}).get("vectors"):
+            cards.insert(0, f"<span data-live data-t='{esc(t)}' data-run='{_lv_ov.get('price') or 0}' data-val='{v.get('value') or 0}' data-vec='{esc(json.dumps(_lv_ov.get('vectors') or {}))}' style='display:none'></span>")
         cards += [_kv("Quality", nm(v.get("q"), 0) + "<span class='small mut'>/100</span>", (esc(q.get("moat_trend")) + " moat") if q else "", ""),
                   _kv("Confidence", esc(v.get("conf") or "—"), "how much to trust the model", {"high": "g", "medium": "w", "low": "b"}.get(v.get("conf") or "", ""))]
         if r["held"]:
@@ -2317,9 +2335,10 @@ def company_page(r: dict, out: Path) -> str:
         eng = (u.get("three_way") or {}).get("expanse_engine") or {}
         if opt:
             V.append("<h2 style='margin-top:26px'>DCF (reference only for this sleeve)</h2>")
+        _tv_d = _live_view(t, 'user')
         V.append("<h3>Three views of the same company</h3>" + help_text("Your model decides; the CIO view is your model with the CIO's proposals applied (read-only); the engine is an independent cross-check with a different structure."))
         V.append("<div class='tw'><table><thead><tr><th>View</th><th class='n'>5y return / yr</th><th class='n'>Long-run</th><th class='n'>Value / share</th><th class='n'>vs price</th><th>What it is</th></tr></thead><tbody>"
-                 f"<tr><td><b>Your model</b></td>{td_ret(w['cagr_5y_eur'])}{td_ret(u.get('irr_long_run_eur'))}<td class='n'>{nm(w['value_today'], 2)}</td><td class='n'>{pc(w['upside_to_value'], 0, True)}</td>"
+                 f"<tr data-live data-t='{esc(t)}' data-run='{(_tv_d.get('price') or 0)}' data-val='{w['value_today']}' data-vec='{esc(json.dumps(_tv_d.get('vectors') or {}))}'><td><b>Your model</b></td><td class='n' data-k='c5'>{pc(w['cagr_5y_eur'])}</td><td class='n'>{pc(u.get('irr_long_run_eur'))}</td><td class='n'>{nm(w['value_today'], 2)}</td><td class='n' data-k='up'>{pc(w['upside_to_value'], 0, True)}</td>"
                  "<td class='small mut'>your sheet + today's facts</td></tr>"
                  + (f"<tr><td><b style='color:var(--cio)'>CIO view</b></td>{td_ret(cio.get('cagr_5y_eur'))}{td_ret(cio.get('irr_long_run_eur'))}<td class='n'>{nm(cio.get('value_today'), 2)}</td>"
                     f"<td class='n'>{pc(cio.get('upside'), 0, True)}</td><td class='small mut'>with: {esc('; '.join(cio.get('items') or []))}</td></tr>"
@@ -2387,10 +2406,11 @@ def company_page(r: dict, out: Path) -> str:
     elif e:
         w = e["weighted"]["central"]
         V.append(f"<div class='card'><b>Expanse engine only</b> (no unified model yet): 5y {pc(w['cagr_5y_eur'])}, value {nm(w['value_today'], 2)}.</div>")
-    tabs.append(("valuation", "Valuation", "".join(V) or "<div class='card'>No model run yet.</div>"))
     dt_ = dcf_tab(t, u, out)
     if dt_:
-        tabs.append(("dcf", "DCF model", dt_))
+        # one Valuation tab: summary first, then the year-by-year DCF model (no separate DCF tab)
+        V.append("<h2 id='dcf' style='margin-top:22px'>DCF model (year by year)</h2>" + dt_)
+    tabs.append(("valuation", "Valuation", "".join(V) or "<div class='card'>No model run yet.</div>"))
 
     # ---------------------------------------------------------------- Quality
     if q:
@@ -2578,9 +2598,8 @@ def dcf_tab(t: str, u: dict | None, out: Path | None = None) -> str | None:
     """DCF model tab: three views × three cases, year-by-year, terminal value, EV→equity bridge, WACC, inputs."""
     try:
         from .dcf_tables import latest, unified_tables
-        D_ = latest(t)
-        if D_ is None and (company_dir(t) / "unified.yaml").exists():
-            D_ = unified_tables(t)
+        # always the current model: a stored run file can predate newer fields (e.g. the cash vectors behind the price box)
+        D_ = unified_tables(t) if (company_dir(t) / "unified.yaml").exists() else latest(t)
     except Exception as e:  # noqa: BLE001
         return f"<div class='card'>DCF tables unavailable: {esc(e)}</div>"
     if not D_:
@@ -2621,7 +2640,7 @@ def dcf_tab(t: str, u: dict | None, out: Path | None = None) -> str | None:
                 f"<span class='mut'>({esc(xl.parent.name)})</span> {copy_path_btn(xl, 'copy file path')}</p>" if xl else "") if not READER else
                (f"<p class='small'><a href='../xlsx/{esc(t)}_model.xlsx' download>Download the Excel model</a> (live formulas: your model and the CIO view)</p>"
                 if xl else ""))
-            + f"<script>window.DCF={json.dumps(D_, default=str)};window.DCF_CCY={json.dumps(ccy)};</script>")
+            + f"<script>window.DCF={json.dumps(D_, default=str)};window.DCF_CCY={json.dumps(ccy)};window.DCF_T={json.dumps(t)};</script>")
 
 
 def md_inline(x: str | None) -> str:
