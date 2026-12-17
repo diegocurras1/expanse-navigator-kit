@@ -253,6 +253,44 @@ tr.dragging td{opacity:.5;background:var(--panel3)!important}
 .rbanner{margin:0 26px;padding:8px 14px;border:1px solid var(--line);border-left:3px solid var(--warn);border-radius:10px;background:var(--panel);font-size:12px;color:var(--mut)}
 body.reader .srvonly,body.reader .actions,body.reader .colbar .rst{display:none!important}
 
+/* phone app (2026-12-17): bottom tab bar replaces ☰, readable text, sticky first column, compact banner, safe areas */
+.tabbar{display:none}
+header.top{padding-top:calc(10px + env(safe-area-inset-top))}
+@media(max-width:760px){
+ body{font-size:15px;padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+ .hamb{display:none!important}
+ .tabbar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:45;background:color-mix(in srgb,var(--panel) 94%,transparent);
+  backdrop-filter:saturate(1.4) blur(10px);-webkit-backdrop-filter:saturate(1.4) blur(10px);border-top:1px solid var(--line);
+  padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
+ .tabbar a{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:50px;color:var(--mut);font-size:10.5px;border-radius:10px}
+ .tabbar a i{font-style:normal;font-size:19px;line-height:1.1}
+ .tabbar a.on{color:var(--fg)}.tabbar a.on i{color:var(--acc)}.tabbar a:hover{text-decoration:none}
+ html.sideopen .side{z-index:50}.side{padding-bottom:env(safe-area-inset-bottom)}.snav a{padding:10px 12px;font-size:15px}
+ header.top{padding-left:12px;padding-right:12px;gap:8px}.gsearch input,input,select,textarea{font-size:16px}  /* 16px: no iOS zoom on focus */
+ header.top .tbtn{padding:7px 11px}
+ main{padding:12px 12px 24px}h1{font-size:21px}h2{font-size:17px;margin-top:22px}
+ table{font-size:14px}th{font-size:11.5px}
+ .tw{overflow-x:auto;-webkit-overflow-scrolling:touch}
+ .tw table:not(.cards) th:first-child,.tw table:not(.cards) td:first-child,.dcf td:first-child,.dcf th:first-child{position:sticky;left:0;z-index:2;background:var(--panel);box-shadow:1px 0 0 var(--line)}
+ .tw table:not(.cards) th:first-child{z-index:3}
+ table.cards td{font-size:14.5px}table.cards td::before{font-size:12px}
+ .tabs{position:sticky;top:calc(52px + env(safe-area-inset-top));z-index:20;background:var(--bg);margin:10px -12px 14px;padding:0 6px}
+ .tabs button{padding:12px 14px;font-size:14px}
+ .seg{padding:8px 13px;font-size:13.5px}.chip{padding:6px 11px;font-size:13px}
+ .kv{grid-template-columns:1fr 1fr}.kv .v{font-size:19px}.sgrid{grid-template-columns:1fr}
+ .chead{align-items:flex-start}.cprice{text-align:left}
+ .rbanner{margin:8px 12px 0;padding:8px 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+ .rbanner.open{white-space:normal}
+ .efbanner{bottom:calc(72px + env(safe-area-inset-bottom))}
+ /* nothing wider than the phone: grids shrink, stray tables scroll inside themselves */
+ .xpgrid,.grid{grid-template-columns:minmax(0,1fr)!important}.xpgrid>*,.grid>*{min-width:0}
+ #xpPie,.xpgrid svg,.card svg{max-width:100%;height:auto}
+ main table:not(.cards){display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+ .tw>table:not(.cards){display:table}
+ pre,code{white-space:pre-wrap;word-break:break-word}
+ main input,main textarea,main select{max-width:100%}
+}
+
 """
 
 JS = """
@@ -567,6 +605,16 @@ READER_GROUPS = [
                ("about.html", "About & disclaimers", "ⓘ")]),
 ]
 NAV_MORE: list = []
+# phone bottom tab bar (≤760px; replaces the ☰ button). The last tab opens the full menu (every page, Log out).
+TABS_PRIVATE = [("index.html", "Home", "▦"), ("speculative.html", "Specul.", "◈"), ("watchlist.html", "Watch", "◎"), ("monitors.html", "Monitors", "◉")]
+TABS_READER = [("index.html", "Home", "▦"), ("speculative.html", "Specul.", "◈"), ("models.html", "Models", "∑"), ("quality.html", "Quality", "★")]
+
+
+def _tabbar(pre: str, active: str) -> str:
+    a = [f"<a href='{pre}{h}' class='{'on' if h == active else ''}'><i>{ic}</i><span>{n}</span></a>"
+         for h, n, ic in (TABS_READER if READER else TABS_PRIVATE)]
+    a.append("<a href='#' onclick=\"document.documentElement.classList.toggle('sideopen');return false\"><i>☰</i><span>Menu</span></a>")
+    return f"<nav class='tabbar'>{''.join(a)}</nav>"
 
 
 # ------------------------------------------------------------------ helpers
@@ -660,10 +708,12 @@ def _page(title: str, body: str, active: str = "", depth: int = 0) -> str:
         side.append(f"<div class='sg'>{grp}</div>")
         side += [f'<a href="{pre}{h}" class="{"on" if h == active else ""}"><i>{ic}</i><span>{n}</span></a>' for h, n, ic in items]
     built = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
-    return (f"<!doctype html><html data-theme='dark'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+    from .pwa import REGISTER_JS, head_tags
+    return (f"<!doctype html><html data-theme='dark'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'>"
             f"<title>{esc(title)} · {'Expanse Navigator Edition' if READER else 'Expanse Navigator'}</title><link rel='stylesheet' href='{pre}assets/app.css'>"
+            + head_tags(pre, READER) +
             f"<script>window.EF_PRE={json.dumps(pre)};(function(){{try{{var t=localStorage.getItem('xf-theme');document.documentElement.dataset.theme=t==='light'?'light':'dark';"
-            f"if(localStorage.getItem('xf-side')==='min')document.documentElement.classList.add('sidemin')}}catch(e){{}}}})()</script>"
+            f"if(localStorage.getItem('xf-side')==='min')document.documentElement.classList.add('sidemin')}}catch(e){{}}}})();{REGISTER_JS}</script>"
             f"<script src='{pre}assets/app.js'></script><script src='{pre}assets/search.js'></script></head><body{' class=reader' if READER else ''}>"
             f"<aside class='side' id='side'><div class='sbrand'><a href='{pre}index.html'><b>Expanse</b> Navigator{' <span class=small>Edition</span>' if READER else ''}</a>"
             f"<button class='sbtn' onclick='sideToggle()' title='collapse / expand the sidebar'>⟨</button></div>"
@@ -679,8 +729,8 @@ def _page(title: str, body: str, active: str = "", depth: int = 0) -> str:
             + f"<a class='guide-link' href='{pre}guide.html' title='How to read this dashboard'>? Guide</a>"
             f"<button class='tbtn' onclick='theme()' title='light / dark'>◐</button></header>"
             + ("" if READER else f"<div id='jobs' class='jobs'><div class='jh'><b>Jobs</b><span class='sp'></span><span class='small mut' id='jobsNote'></span><button onclick='jobsToggle()'>×</button></div><div id='jobsList'></div></div>")
-            + (f"<div class='rbanner'>{READER_BANNER}</div>" if READER else "")
-            + f"<main>{body}</main></div><div class='scrim' onclick=\"document.documentElement.classList.remove('sideopen')\"></div></body></html>")
+            + (f"<div class='rbanner' onclick=\"this.classList.toggle('open')\">{READER_BANNER}</div>" if READER else "")
+            + f"<main>{body}</main></div>{_tabbar(pre, active)}<div class='scrim' onclick=\"document.documentElement.classList.remove('sideopen')\"></div></body></html>")
 
 
 def load_yaml(p: Path):
@@ -2816,6 +2866,12 @@ def build(open_browser: bool = False) -> Path:
     for r in D["rows"]:
         if company_dir(r["ticker"]).exists():
             (out / "c" / f"{r['ticker']}.html").write_text(company_page(r, out))
+    try:
+        from . import pwa
+        top = ["./"] + [h for _, items in NAV_GROUPS for h, _n, _i in items] + ["assets/app.css", "assets/app.js", "assets/search.js"]
+        pwa.write(out, reader=False, precache=top)
+    except Exception:  # noqa: BLE001  (home-screen app files are optional; the dashboard works without them)
+        pass
     if open_browser:
         import webbrowser
         webbrowser.open((out / "index.html").as_uri())
