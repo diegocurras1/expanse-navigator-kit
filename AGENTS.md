@@ -115,3 +115,5 @@ uv run pytest                         # engine tests
 - Never overwrite a prior run. Runs are dated folders. Update `thesis.md` with a dated entry.
 - Record every portfolio decision in `portfolio/journal.md`, including the probabilities stated at the time.
 - Do not store brokerage credentials or account numbers.
+- Never write the Navigator password (or any password/token) into a tracked file; it lives only in the macOS Keychain
+  (`uv run expanse reader --show-password`). A test fails if one appears.

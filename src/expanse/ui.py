@@ -558,6 +558,7 @@ NAV_GROUPS = [
 NAV = [(h, n) for _, items in NAV_GROUPS for h, n, _i in items]          # kept for compatibility
 READER_BANNER = ""
 READER = False            # True while building the read-only Reader edition (expanse reader)
+READER_XLSX = "xlsx"      # Reader: Excel folder, a random name per build (xlsx/<token>), linked only from encrypted pages
 READER_GROUPS = [
     ("Portfolio", [("index.html", "Dashboard", "▦"), ("speculative.html", "Speculative", "◈"), ("perf.html", "Performance", "↗"),
                    ("stress.html", "Stress", "⚡")]),
@@ -636,10 +637,12 @@ def _opt_names() -> list[str]:
     return speculative_tickers()
 
 
-def examples(s: str) -> str:
-    """Fill example placeholders from settings.yaml (examples: ticker, ticker2, yahoo_non_us, trade, paste lines)."""
+def examples(s: str, neutral: bool = False) -> str:
+    """Fill example placeholders from settings.yaml (examples: ticker, ticker2, yahoo_non_us, trade, paste lines).
+    neutral=True (public, unencrypted Navigator files): fixed made-up examples, so no real ticker or trade leaks."""
     from .settings import get
-    e = get()["examples"]
+    e = {"ticker": "ACME", "ticker2": "ACME", "yahoo_non_us": "ACME.TO", "trade": "trimmed ACME after Q3",
+         "paste_line": "ACME 6.2%", "paste_line2": "Acme Corp 6,8"} if neutral else get()["examples"]
     t = e.get("ticker", "ACME")
     return (s.replace("__EX_T__", t).replace("__EX_TRADE__", e.get("trade") or f"{t} after Q3").replace("__EX_T2__", e.get("ticker2") or t)
              .replace("__EX_Y__", e.get("yahoo_non_us") or f"{t}.TO").replace("__EX_P1__", e.get("paste_line") or f"{t} 6.2%")
@@ -2678,7 +2681,7 @@ def dcf_tab(t: str, u: dict | None, out: Path | None = None) -> str | None:
             + f"<div class='segs'>{vb}<span class='sp'></span>{cb}</div><div id='dcfBody'></div>"
             + ((f"<p class='small'>Excel with live formulas (your model, cross-check, CIO view, engine values): {xlsx_link(xl, out, t, xl.parent.name) if out else ''} "
                 f"<span class='mut'>({esc(xl.parent.name)})</span> {copy_path_btn(xl, 'copy file path')}</p>" if xl else "") if not READER else
-               (f"<p class='small'><a href='../xlsx/{esc(t)}_model.xlsx' download>Download the Excel model</a> (live formulas: your model and the CIO view)</p>"
+               (f"<p class='small'><a href='../{READER_XLSX}/{esc(t)}_model.xlsx' download>Download the Excel model</a> (live formulas: your model and the CIO view)</p>"
                 if xl else ""))
             + f"<script>window.DCF={json.dumps(D_, default=str)};window.DCF_CCY={json.dumps(ccy)};window.DCF_T={json.dumps(t)};</script>")
 
@@ -2821,13 +2824,21 @@ def build(open_browser: bool = False) -> Path:
 
 def search_js(D: dict) -> str:
     """Global search index (holdings + watchlist + pages) and the dropdown logic."""
+    return "window.EF_IDX=" + json.dumps(search_index(D)) + ";" + SEARCH_LOGIC
+
+
+def search_index(D: dict) -> list[dict]:
+    """Search entries (tickers, weights, 5y). The Navigator Edition embeds them inside each encrypted page, never in a public file."""
     idx = [{"t": r["ticker"], "n": r.get("name") or "", "s": r.get("sleeve") or "", "h": bool(r["held"]),
             "w": r.get("weight"), "d5": (r["views"] or {}).get("user5"), "u": f"c/{r['ticker']}.html"}
            for r in D["rows"] if company_dir(r["ticker"]).exists()]
     idx += [{"t": r["ticker"], "n": (r.get("name") or "") + " (watchlist, no DD yet)", "s": "", "h": False, "w": None, "d5": None,
              "u": "watchlist.html"} for r in D["rows"] if not r["held"] and not r.get("researched") and not READER]
     idx += [{"t": n, "n": "page", "s": "", "h": None, "u": h} for _, items in NAV_GROUPS for h, n, _i in items]
-    return ("window.EF_IDX=" + json.dumps(idx) + ";" + r"""
+    return idx
+
+
+SEARCH_LOGIC = r"""
 let GSEL=0;
 function gsSearch(q){const box=document.getElementById('gres');if(!box)return;q=(q||'').trim().toLowerCase();
  if(!q){box.classList.remove('on');box.innerHTML='';return}
@@ -2840,7 +2851,7 @@ function gsKey(e){const box=document.getElementById('gres');const as=[...box.que
  if(!as.length)return;if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();GSEL=(GSEL+(e.key==='ArrowDown'?1:-1)+as.length)%as.length;as.forEach((a,i)=>a.classList.toggle('sel',i===GSEL))}
  if(e.key==='Enter'){e.preventDefault();location.href=as[GSEL].href}}
 document.addEventListener('click',e=>{const g=document.querySelector('.gsearch');const b=document.getElementById('gres');if(g&&b&&!g.contains(e.target))b.classList.remove('on')});
-""")
+"""
 
 
 def rebuild_quietly():
