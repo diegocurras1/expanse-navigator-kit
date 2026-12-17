@@ -20,6 +20,9 @@ ui/corner/
 /reader_encrypted/
 .reader_salt
 /.reader_history
+/private/
+/private_encrypted/
+.private_salt
 
 # personal data never committed by default (remove lines if you want them in your private repo)
 settings.local.yaml

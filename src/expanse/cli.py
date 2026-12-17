@@ -225,6 +225,24 @@ def cmd_ui(args):
     print(f"UI: {p}  (open in a browser; rebuilt automatically after unified/run/rank/report/journal)")
 
 
+def cmd_online(args):
+    from . import online as O
+    if args.show_password:
+        print(O.keychain_get() or "no password yet (the first --publish creates one)")
+        return
+    if args.publish:
+        r = O.publish(rotate=args.new_password)
+        print(f"private online copy: {r['url']} ({r['pages']} pages · deployment {r['deployment']} · old deployments removed: {r['pruned']})")
+        print(f"  live check: encrypted = {r['encrypted']} · password opens = {r['opens']} · wrong password rejected = {r['wrong_rejected']}")
+        if r["new_password"]:
+            print(f"  NEW PASSWORD (type it once per device; stored in the Keychain as '{O.KEYCHAIN}'): {r['new_password']}")
+        if not (r["encrypted"] and r["opens"] and r["wrong_rejected"]):
+            sys.exit("live check FAILED: look at the site before using it")
+        return
+    out = O.build()
+    print(f"online copy built: {out} ({len(list(out.rglob('*.html')))} pages, privacy scan clean) · not uploaded (use --publish)")
+
+
 def cmd_holdings(args):
     from . import holdings_io as H
     old = H.raw()
@@ -770,6 +788,10 @@ def main(argv=None):
     s.add_argument("--port", type=int, default=8765); s.add_argument("--no-open", action="store_true")
     s.add_argument("--install-service", action="store_true", help="keep the dashboard server always on (macOS, starts at login)")
     s.add_argument("--uninstall-service", action="store_true"); s.set_defaults(fn=cmd_ui)
+    s = sp.add_parser("online", help="private online copy of the dashboard (Acme Pages, password-encrypted, owner only)")
+    s.add_argument("--publish", action="store_true"); s.add_argument("--show-password", action="store_true")
+    s.add_argument("--new-password", action="store_true", help="with --publish: change the password")
+    s.set_defaults(fn=cmd_online)
     s = sp.add_parser("holdings", help="show / edit holdings: show | set T=6.2%% … | add T 3%% | remove T … | import <txt|png> (full portfolio)")
     s.add_argument("op", choices=["show", "set", "add", "remove", "import"]); s.add_argument("items", nargs="*")
     s.add_argument("--cash", type=float); s.add_argument("--as-of"); s.add_argument("--sleeve"); s.add_argument("--name")
