@@ -274,7 +274,72 @@ SCENARIOS = {
                 "discount rate, not a forecast; long-duration names move most. Banks and brokers (ACME, EXMP): cost of equity +1 pt "
                 "AND the policy rate +1 pt in their own drivers (credit yield, float income, funding cost, net interest income).",
         "who": lambda r: True, "ov": ["wacc.value=+0.01"]},
+    "ai_disruption": {
+        "label": "AI disruption (moat erosion)",
+        "note": "Permanent erosion from AI (lower build and switching costs, agents bypassing the franchise), phased in over 5 years, "
+                "every case. Tiers in portfolio/ai_exposure.yaml: high −3 pts growth and −2 pts margin, medium −1.5 / −1, low −0.5 / 0 "
+                "(per-name overrides allowed in the file). Serial acquirers take it as organic growth of the acquired base; "
+                "brokers as account growth and the margin cap. Downside only: AI winners are not modelled. Speculative names are not in this page.",
+        "ai": True},
 }
+
+
+def ai_exposure() -> dict:
+    """portfolio/ai_exposure.yaml -> {ticker: {tier, growth, margin, why}} (tier defaults filled in) + ramp."""
+    p = root() / "portfolio" / "ai_exposure.yaml"
+    if not p.exists():
+        return {"ramp": 5, "names": {}}
+    d = yaml.safe_load(p.read_text()) or {}
+    tiers = d.get("tiers") or {}
+    out = {}
+    for t, x in (d.get("names") or {}).items():
+        tier = x.get("tier", "none")
+        base = tiers.get(tier) or {}
+        out[t] = {"tier": tier, "growth": float(x.get("growth", base.get("growth", 0.0))),
+                  "margin": float(x.get("margin", base.get("margin", 0.0))), "why": x.get("why", "")}
+    return {"ramp": int(d.get("ramp", 5)), "names": out}
+
+
+def _ai_overrides(u: dict, main, models, g: float, m: float, ramp: int) -> list[dict]:
+    """AI-disruption shock mapped to each structure's own channel (no double count: one channel per structure)."""
+    src = u.get("main_source")
+    ex = []
+    if main.layout == "equity" and src == "broker":
+        if g:
+            ex.append({"key": "broker.cases.all.account_growth_shock", "value": {"years": 30, "add": g}})
+        if m:
+            ex.append({"key": "broker.cases.all.margin_cap_shock", "value": {"years": 30, "add": m}})
+        return ex
+    if main.layout in ("equity", "nav"):
+        raise ValueError(f"AI shock not mapped for the {src} model")
+    for mod, _w in models:
+        tag = {} if mod is main else {"model": mod.layout}
+        if mod.layout == "serial":
+            if g:
+                ex.append({"key": "stress.organic", "value": {"add": g, "ramp": ramp}, **tag})
+        else:
+            if g:
+                ex.append({"key": "stress.growth", "value": {"add": g, "ramp": ramp}, **tag})
+            if m:
+                ex.append({"key": "stress.margin", "value": {"add": m, "ramp": ramp}, **tag})
+    return ex
+
+
+def _stress_ai(t: str, g: float, m: float, ramp: int) -> dict:
+    from . import unified as U
+    try:
+        u, _, main, models = U.build_models(t)
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"base: {e}"}
+    price = models[0][0].price
+    drift = (u.get("currency") or {}).get("fx_drift_vs_eur", 0.0)
+    w0 = U._weighted(models, price, drift)
+    try:
+        _, _, _, ms = U.build_models(t, u, _ai_overrides(u, main, models, g, m, ramp))
+        w1 = U._weighted(ms, price, drift)
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"{type(e).__name__}: {e}"}
+    return {"d5_0": w0["cagr_5y_eur"], "d5_1": w1["cagr_5y_eur"], "v_0": w0["value_today"], "v_1": w1["value_today"], "price": price}
 
 
 def _financial_stress(u: dict, main, ovs: list[str]) -> list[dict]:
@@ -387,6 +452,19 @@ def stress(key: str) -> dict:
             d5_1 = (1 + v["user5"]) * ((v1 / v["value"]) ** (1 / 5)) - 1
             rows.append({"ticker": t, "weight": w, "sleeve": r.get("sleeve"), "d5_0": v["user5"], "d5_1": d5_1,
                          "value_move": v1 / v["value"] - 1, "usd_share": us})
+            continue
+        if sc.get("ai"):
+            AX = ai_exposure()
+            ax = AX["names"].get(t) or {"tier": "none", "growth": 0.0, "margin": 0.0}
+            if not (ax["growth"] or ax["margin"]):
+                rows.append({"ticker": t, "weight": w, "sleeve": r.get("sleeve"), "unaffected": True, "ai_tier": ax["tier"]})
+                continue
+            x = _stress_ai(t, ax["growth"], ax["margin"], AX["ramp"])
+            if not x or "error" in x:
+                rows.append({"ticker": t, "weight": w, "sleeve": r.get("sleeve"), "skipped": (x or {}).get("error", "model error")[:80]})
+                continue
+            rows.append({"ticker": t, "weight": w, "sleeve": r.get("sleeve"), "d5_0": x["d5_0"], "d5_1": x["d5_1"],
+                         "value_move": x["v_1"] / x["v_0"] - 1, "ai_tier": ax["tier"], "ai_why": ax["why"]})
             continue
         if not sc["who"](r):
             rows.append({"ticker": t, "weight": w, "sleeve": r.get("sleeve"), "unaffected": True})

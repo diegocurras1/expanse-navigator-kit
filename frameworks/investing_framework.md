@@ -166,7 +166,9 @@ audited for the unified model on 2026-12-10; older engine-only rulings (exit pre
 - **30 explicit years:** anchors at years 1, 5, 10 and 15. Years 16–30 fade growth to the terminal rate and reinvest at
   the terminal return on capital. Terminal value from year 31.
 - **Owner free cash flow:** NOPAT + D&A − maintenance capex − growth capex − acquisitions − Δworking capital −
-  SBC − variant reinvestment. SBC is always a cost, never also dilution.
+  SBC − variant reinvestment. SBC is always a cost, never also dilution. Rule (b) (2026-12-16): recurring SBC fades to
+  a mature-peer level by year 10 (~5–6% of revenue for software/hardware hybrids); one-off price-hurdle awards are
+  costed only when their hurdle is near the price (`frameworks/dcf.md` §1).
 - **Three cases:**
   - **strict DCF:** the floor;
   - **central:** the exit multiple blends the DCF-justified multiple 50/50 with today's market multiple, plus
@@ -359,7 +361,9 @@ and chained across them, so trades don't distort it.
   speculative names, the strict DCF floor, and the balance-sheet factor.
 - **Holdability:** sizing references and a diversified spread of risk drivers matter more than fixed caps.
 - **Portfolio stress tests** (in-memory, never written into models): AI capex pause, USD −10%, recession with
-  de-rating, a LatAm shock, rates +1 point. Each shows the value move by sleeve and by name.
+  de-rating, a LatAm shock, rates +1 point, and AI disruption (permanent moat erosion: growth and margin cut by an
+  exposure tier per name, phased in over 5 years; serial acquirers take it as organic growth; downside only; tiers in
+  `portfolio/ai_exposure.yaml`). Each shows the value move by sleeve and by name.
 - **Concentration** is reported through the top-5 and top-10 weights and the effective number of names.
 - **Confidence caps:** private names start at low confidence; wide model dispersion caps confidence at medium;
   governance events (e.g. a material weakness) lower governance and confidence.

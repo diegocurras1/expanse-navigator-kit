@@ -91,6 +91,22 @@ EBITA           = EBIT + acquired-intangible amortisation
   flat except for explicit non-SBC issuance. Or use `sbc_treatment: dilution`, which does not deduct
   SBC and grows the share count by the SBC issuance rate. The schema enforces exactly one of these,
   so SBC can never vanish from both and can never be counted twice.
+- **SBC level: recurring vs one-off (rule (b), the user 2026-12-16).** Split SBC before costing it:
+  - **Recurring SBC** (time-based RSUs, options, ESPP, normal annual performance grants) is costed in full. It fades
+    from today's recurring level to a **mature-peer level by year 10**, held after that: ~5–6% of revenue for
+    software / hardware hybrids, ~7–9% for pure software, ~2–4% for hardware, industrials, payments and
+    healthcare services. Faster fades need evidence (falling SBC per employee, a headcount plan).
+    **Company floor (2026-12-16, first application):** without that evidence the mature level is no lower than ~70%
+    of the company's lowest SBC/revenue year in the last eight. Repeated price-hurdle programmes (two or more waves,
+    e.g. ACME 2018/2019/2024/2026, EXMP 2022/2026) are recurring: add a ~1–1.5pt re-grant allowance above the peer level.
+  - **One-off price-hurdle awards** (e.g. ACME XSP / CEO award, tranches vesting only at share prices far above
+    today's) are **not** a recurring margin cost. Each tranche is costed once, as SBC in the year its hurdle is
+    within ~25% of the price. Tranches far out of the money stay out of the base case. They come back through the
+    margin if the company resets them (a re-grant counts as recurring).
+  - Still one channel (cost, not also dilution). The year-1 margin stays on the GAAP evidence. Every case shifts by
+    the same per-year amount, so your case spread is kept.
+  - Applied to a company only when the user asks ("apply rule (b) to X"), as an `overrides:` entry. Until then it is
+    measured as `contrast:`.
 - **Buybacks** are a *use* of owner FCF (FCF is treated as distributable to the owner). So
   buybacks are not credited again through a falling share count. That way they only count after
   offsetting SBC issuance.

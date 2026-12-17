@@ -559,7 +559,8 @@ NAV = [(h, n) for _, items in NAV_GROUPS for h, n, _i in items]          # kept 
 READER_BANNER = ""
 READER = False            # True while building the read-only Reader edition (expanse reader)
 READER_GROUPS = [
-    ("Portfolio", [("index.html", "Dashboard", "▦"), ("speculative.html", "Speculative", "◈"), ("perf.html", "Performance", "↗")]),
+    ("Portfolio", [("index.html", "Dashboard", "▦"), ("speculative.html", "Speculative", "◈"), ("perf.html", "Performance", "↗"),
+                   ("stress.html", "Stress", "⚡")]),
     ("Analysis", [("models.html", "DCF models", "∑"), ("quality.html", "Quality", "★"), ("watchlist.html", "Watchlist", "◎")]),
     ("About", [("framework.html", "Investing framework", "§"), ("kit.html", "Build your own", "🧭"), ("guide.html", "Navigator guide", "?"),
                ("about.html", "About & disclaimers", "ⓘ")]),
@@ -1635,8 +1636,9 @@ def build_changes(D: dict) -> str:
 def build_stress(D: dict) -> str:
     p = root() / "portfolio" / "stress.json"
     if not p.exists():
-        return page("Stress", "<h1>Portfolio stress</h1><div class='card'>Not computed yet: <code>uv run expanse pstress</code> (a few seconds).</div>", "stress.html")
+        return page("Stress", "<h1>Portfolio stress</h1><div class='card'>Not computed yet" + ("" if READER else ": <code>uv run expanse pstress</code> (a few seconds)") + ".</div>", "stress.html")
     S = json.loads(p.read_text())
+    clean = (lambda s: s.replace("portfolio/ai_exposure.yaml", "the AI exposure list below")) if READER else (lambda s: s)  # noqa: E731
     body = [f"<h1>Portfolio stress <span class='small mut'>computed {esc(S['date'])} · weights fixed · core + satellite (speculative uses its outcome tree)</span></h1>",
             "<p class='mut'>Each scenario reruns the unified models in memory (your structure + the scenario overrides); nothing is written. "
             "Value move = change in the weighted model value; 5y = your unified 5y return at today's price. These are sensitivities, not forecasts.</p>",
@@ -1648,14 +1650,15 @@ def build_stress(D: dict) -> str:
         worst = sorted([x for x in sc["rows"] if "d5_1" in x and x["d5_1"] != x["d5_0"]], key=lambda x: x["d5_1"] - x["d5_0"])[:5]
         wl = ", ".join(f"{x['ticker']} {100 * (x['d5_1'] - x['d5_0']):+.1f}" for x in worst)
         dd = (sc["d5_1"] - sc["d5_0"]) * 100 if sc.get("d5_0") is not None else None
-        body.append(f"<tr><td><b>{esc(sc['label'])}</b><div class='small mut'>{esc(sc['note'])}</div></td><td class='n b'>{pc(sc['value_move'], 1, True)}</td>"
+        body.append(f"<tr><td><b>{esc(sc['label'])}</b><div class='small mut'>{esc(clean(sc['note']))}</div></td><td class='n b'>{pc(sc['value_move'], 1, True)}</td>"
                     f"{td_ret(sc['d5_0'])}{td_ret(sc['d5_1'])}<td class='n'>{'' if dd is None else f'{dd:+.1f}'}</td>"
                     f"<td class='n small'>{pc((bs.get('core') or {}).get('value_move'), 1, True)}</td><td class='n small'>{pc((bs.get('satellite') or {}).get('value_move'), 1, True)}</td>"
                     f"<td class='small'>{esc(wl)}</td></tr>")
     body.append("</tbody></table>")
     # per-name matrix
     names = [x["ticker"] for x in next(iter(S["scenarios"].values()))["rows"] if not x.get("skipped")]
-    head = "<tr><th>Ticker</th>" + "".join(f"<th class='n'>{esc(sc['label'].split(' (')[0])}</th>" for sc in S["scenarios"].values()) + "</tr>"
+    short = {"ai_disruption": "AI disruption"}
+    head = "<tr><th>Ticker</th>" + "".join(f"<th class='n'>{esc(short.get(k) or sc['label'].split(' (')[0])}</th>" for k, sc in S["scenarios"].items()) + "</tr>"
     rows = []
     for t in names:
         cells = []
@@ -1665,6 +1668,27 @@ def build_stress(D: dict) -> str:
             cells.append(f"<td class='n {'b' if (vmv or 0) < -0.15 else 'w' if (vmv or 0) < -0.05 else 'mut'}'>{pc(vmv, 0, True) if vmv else '—'}</td>")
         rows.append(f"<tr><td><a href='c/{t}.html'>{esc(t)}</a></td>{''.join(cells)}</tr>")
     body.append(f"<h2>Value move by name</h2><div class='tw'><table class='sort'><thead>{head}</thead><tbody>{''.join(rows)}</tbody></table></div>")
+    ai = S["scenarios"].get("ai_disruption")
+    if ai:
+        from .extras import ai_exposure
+        AX = ai_exposure()["names"]
+        order = {"high": 0, "medium": 1, "low": 2, "none": 3}
+        tr_ = []
+        for x in sorted(ai["rows"], key=lambda x: (order.get((AX.get(x["ticker"]) or {}).get("tier", "none"), 3), (x.get("d5_1") or 0) - (x.get("d5_0") or 0))):
+            a = AX.get(x["ticker"]) or {"tier": "none", "growth": 0, "margin": 0, "why": ""}
+            dd = 100 * (x["d5_1"] - x["d5_0"]) if x.get("d5_1") is not None and x.get("d5_0") is not None else None
+            shock = "—" if not (a["growth"] or a["margin"]) else f"{100 * a['growth']:+.1f} / {100 * a['margin']:+.1f}"
+            note = "speculative (outcome tree, not stressed here)" if x.get("skipped") else a["why"]
+            tr_.append(f"<tr><td><a href='c/{x['ticker']}.html'>{esc(x['ticker'])}</a></td><td>{esc(a['tier'])}</td><td class='n small'>{shock}</td>"
+                       f"{td_ret(x.get('d5_0')) if x.get('d5_0') is not None else '<td></td>'}{td_ret(x.get('d5_1')) if x.get('d5_1') is not None else '<td></td>'}"
+                       f"<td class='n'>{'' if dd is None or abs(dd) < 0.05 else f'{dd:+.1f}'}</td>"
+                       f"<td class='n'>{pc(x.get('value_move'), 0, True) if x.get('value_move') else '—'}</td><td class='small mut'>{esc(note)}</td></tr>")
+        body.append("<h2>AI disruption: exposure by name</h2>" + help_text(
+            "Judgement tiers for permanent AI damage to the moat. Shock = pts of growth / margin a year at full effect, phased in over 5 years, "
+            "in every case of the model. Serial acquirers take it as organic growth of the acquired base. Downside only: AI winners are not modelled. "
+            "A stress, not a forecast: no model is changed.")
+            + "<div class='tw'><table class='sort'><thead><tr><th>Ticker</th><th>Tier</th><th class='n'>Shock g / m (pts)</th><th class='n'>5y now</th>"
+              "<th class='n'>5y stressed</th><th class='n'>Δ pts</th><th class='n'>Value move</th><th>Why</th></tr></thead><tbody>" + "".join(tr_) + "</tbody></table></div>")
     return page("Stress", "".join(body), "stress.html")
 
 

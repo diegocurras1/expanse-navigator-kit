@@ -246,6 +246,15 @@ def apply_overrides(d: dict, ovs: list[dict]) -> dict:
                 d[table][case] = list(val)
             # an explicitly set case is absolute: later path_base re-anchoring must not shift it again
             d.setdefault("_fixed_cases", set()).add((table, case))
+        elif k.startswith("stress."):
+            # stress.<growth|margin|organic> = {add: x, ramp: n}: permanent shock on the ROLLED per-year paths of every
+            # case, phased in linearly over years 1..n (full from year n on). Applied in Model() after all path
+            # overrides, so it also hits explicit growth/margin paths (engine-built cross-checks). organic = the serial
+            # structure's organic growth of the acquired base. Stress scenarios only (2026-12-17, AI disruption).
+            what = k.split(".", 1)[1]
+            if what not in ("growth", "margin", "organic"):
+                raise KeyError(f"unknown stress key {k}")
+            d.setdefault("_stress", {})[what] = val if isinstance(val, dict) else {"add": float(val), "ramp": 1}
         elif k.startswith("shift."):
             what = k.split(".", 1)[1]
             table = {"growth": "growth_cases", "margin": "margin_cases", "rr": "rr_cases", "roic": "roic_cases"}[what]
@@ -433,6 +442,18 @@ class Model:
                     self.tables[c] = (new, m) if i == 0 else (g, new)
                 else:
                     tab[c] = new
+        # stress.<growth|margin|organic> (stress scenarios only): permanent shock phased in over `ramp` years
+        for what, s in (d.get("_stress") or {}).items():
+            n = max(int(s.get("ramp", 1)), 1)
+            sh_ = lambda L: float(s["add"]) * np.minimum(np.arange(1, L + 1) / n, 1.0)  # noqa: E731
+            if self.layout == "standard" and what in ("growth", "margin"):
+                i = 0 if what == "growth" else 1
+                for c in list(self.tables):
+                    g, m = self.tables[c]
+                    self.tables[c] = (g + sh_(len(g)), m) if i == 0 else (g, m + sh_(len(m)))
+            elif self.layout == "serial" and what == "organic":
+                self.g_org = self.g_org + sh_(len(self.g_org))
+            # other combinations: not this structure's channel (the caller maps the shock per structure)
 
     def capex_for(self, A: np.ndarray) -> np.ndarray:
         """Capex % of revenue for growth paths A (n, N): the capex path, or (capex_follows_growth) D&A + net
