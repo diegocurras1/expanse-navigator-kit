@@ -788,7 +788,7 @@ def main(argv=None):
     s.add_argument("--port", type=int, default=8765); s.add_argument("--no-open", action="store_true")
     s.add_argument("--install-service", action="store_true", help="keep the dashboard server always on (macOS, starts at login)")
     s.add_argument("--uninstall-service", action="store_true"); s.set_defaults(fn=cmd_ui)
-    s = sp.add_parser("online", help="private online copy of the dashboard (Acme Pages, password-encrypted, owner only)")
+    s = sp.add_parser("online", help="private online copy of the dashboard (Cloudflare Pages, password-encrypted, owner only)")
     s.add_argument("--publish", action="store_true"); s.add_argument("--show-password", action="store_true")
     s.add_argument("--new-password", action="store_true", help="with --publish: change the password")
     s.set_defaults(fn=cmd_online)

@@ -5,7 +5,7 @@
                            Excel files or the local server API; the cache name changes every build, so old copies are dropped
     assets/icon-*.png      app icons (blue compass = Navigator Edition, green = the owner's private dashboard)
 
-The service worker only runs on https (Acme Pages). Opened as file:// or on the local server nothing changes.
+The service worker only runs on https (Cloudflare Pages). Opened as file:// or on the local server nothing changes.
 Navigator pages stay encrypted in the cache: the service worker stores what the server sends (StatiCrypt pages).
 """
 from __future__ import annotations
@@ -73,7 +73,7 @@ def write(out: Path, reader: bool, precache: list[str]) -> list[str]:
     return files + ["manifest.webmanifest", "sw.js"]
 
 
-# Network first with a 3.5 s fallback to the saved copy. Acme Pages redirects /x.html to /x, so cache keys are
+# Network first with a 3.5 s fallback to the saved copy. Cloudflare Pages redirects /x.html to /x, so cache keys are
 # normalised (no .html, no index) and redirected responses are re-wrapped (a redirected response cannot answer a navigation).
 SW = r"""const CACHE='__V__';const SAVE=__SAVE__;
 const skip=u=>u.origin!==location.origin||/\/xlsx\/|\/api\/|\.xlsx$/i.test(u.pathname);

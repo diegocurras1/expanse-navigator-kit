@@ -294,6 +294,12 @@ header.top{padding-top:calc(10px + env(safe-area-inset-top))}
 """
 
 JS = """
+/* onReady (2026-12-17): run once the page is ready. Behind the password (StatiCrypt) the decrypted page is written in with
+   document.write, and the browser's 'load' event has often fired already, so plain load listeners never ran (blank charts). */
+/* Chrome never fires 'load' for a document.write'd page, so a short poll on readyState is the fallback; each function runs once. */
+function onReady(f){let done=false;const go=()=>{if(done)return;done=true;f()};
+ if(document.readyState==='complete'){setTimeout(go,0);return}
+ window.addEventListener('load',go,{once:true});(function poll(){if(done)return;if(document.readyState==='complete')go();else setTimeout(poll,40)})()}
 /* column chips (show / hide, remembered) + drag-to-reorder rows (remembered) for .colsel tables */
 const COL_DEFAULT_OFF={hold:['Name','the user LR','CIO LR','Model','Price'],wl:['the user LR','CIO LR','Model']};
 function colInit(){document.querySelectorAll('table.colsel').forEach(t=>{const id=t.id;const bar=document.querySelector(`.colbar[data-for="${id}"]`);if(!bar)return;
@@ -312,7 +318,7 @@ function rowDrag(t){const tb=t.tBodies[0];if(!tb)return;const key='xf-rows-'+loc
   r.addEventListener('dragend',()=>{r.classList.remove('dragging');drag=null;localStorage.setItem(key,JSON.stringify([...tb.rows].map(tk)))});
   r.addEventListener('dragover',e=>{e.preventDefault();if(!drag||drag===r)return;const b=r.getBoundingClientRect();tb.insertBefore(drag,(e.clientY-b.top)>b.height/2?r.nextSibling:r)})});
  t.querySelectorAll('th').forEach(th=>th.addEventListener('click',()=>localStorage.removeItem(key)))}
-window.addEventListener('load',colInit);
+onReady(colInit);
 
 /* company price chart */
 let PCR='1Y';
@@ -340,7 +346,7 @@ function pcDraw(){if(!window.PC)return;const S=PC.s;const end=new Date(S[S.lengt
   document.getElementById('pcChg').innerHTML=`<b>${pts[i][1].toFixed(2)}</b> <span class="mut">${pts[i][0]} · ${((pts[i][1]/ys[0]-1)*100).toFixed(1)}% vs range start</span>`};
  const head=document.getElementById('pcChg').innerHTML;svg.onmouseleave=()=>{document.getElementById('pcX').style.display='none';document.getElementById('pcDot').style.display='none';
   const c2=ys[ys.length-1]/ys[0]-1;document.getElementById('pcChg').innerHTML=`<b class="${c2>=0?'g':'b'}">${c2>=0?'+':''}${(c2*100).toFixed(1)}%</b> <span class="mut">${PCR} · ${pts[0][0]} → ${pts[n-1][0]}</span>`}}
-window.addEventListener('load',()=>{if(window.PC)pcDraw()});
+onReady(()=>{if(window.PC)pcDraw()});
 
 /* DCF tab */
 let DV=null,DC='Base';
@@ -374,7 +380,7 @@ function livePrice(R){const sv=localStorage.getItem(pxKey(R.t));const v=parseFlo
 function recalc(R,px){const V=R.vectors;if(!V)return null;const out={};for(const k in V.cases){const c=V.cases[k];const i5=irrBisect([-px].concat(c.flows5)),i10=irrBisect([-px].concat(c.flows10)),o={cagr_5y_eur:toEur(i5,V.drift),cagr_10y_eur:toEur(i10,V.drift)};out[k]=o}return out}
 function liveRow(el,V,run){if(!V)return;const px=livePrice({price:run,t:el.dataset.t});const rc=recalc({vectors:V,price:run},px);const q=rc['Weighted 25/50/25']||{};const v=parseFloat(el.dataset.val);const u=v/px-1;const cls=x=>x==null?'':(x>=0.15?'g':x<0?'b':'');const scope=el.closest('tr')||el.parentElement;const put=(k,x,txt)=>{scope.querySelectorAll('[data-k='+k+']').forEach(c=>{c.textContent=txt!=null?txt:fmtP(x);if(x!=null&&k!=='px')c.className=(c.className.split(' ').filter(z=>!/^[gb]$/.test(z)).join(' ')+' '+cls(x)).trim()})};put('up',u);put('c5',q.cagr_5y_eur);put('c10',q.cagr_10y_eur);put('px',null,fmtN(px,2))}
 function liveAll(){document.querySelectorAll('[data-live]').forEach(el=>{try{const V=JSON.parse(el.dataset.vec);liveRow(el,V,parseFloat(el.dataset.run))}catch(e){}})}
-window.addEventListener('DOMContentLoaded',liveAll);
+onReady(liveAll);
 function retTable(R,note){if(!R||!R.rows)return '';const cl=x=>x==null?'':(x>=0.15?'g':x<0?'b':'');
  const px0=livePrice(R);const rc=recalc(R,px0);
  let h='<div class="card small rets" id="retCard"><b>Expected value and returns (this view)</b> <span class="mut">price <input id="pxIn" type="number" step="any" value="'+px0+'" style="width:9em"> '+DCF_CCY+' <a href="#" id="pxRst" class="mut">reset to run price '+fmtN(R.price,2)+'</a></span>'+
@@ -422,7 +428,7 @@ function dcfRender(){if(!window.DCF)return;const V=DCF.views;if(!DV)DV=Object.ke
    else{h+='<table class="small"><thead><tr><th>Case</th><th>Reinvestment rate by period</th><th>ROIC by period</th></tr></thead><tbody>'+Object.keys(I.rr).map(k=>'<tr class="'+(k===DC?'sel':'')+'"><td>'+k+'</td><td>'+(I.rr[k]||[]).map(fmtP).join(' · ')+'</td><td>'+((I.roic||{})[k]||[]).map(fmtP).join(' · ')+'</td></tr>').join('')+'</tbody></table>'}
    h+='</details>'}});
  el.innerHTML=h;wirePx(v.returns)}
-window.addEventListener('load',()=>{if(window.DCF)dcfRender()});
+onReady(()=>{if(window.DCF)dcfRender()});
 
 /* holdings editor */
 let HMODE='edit',HIMPORT=null,HREM=new Set(),HADD=[];
@@ -461,7 +467,7 @@ async function hUpload(){const f=document.getElementById('hFile').files[0];if(!f
 
 /* saved filters + mobile card labels */
 function filtSave(tid,q){try{localStorage.setItem('xf-filt-'+location.pathname+'#'+tid,q)}catch(e){}}
-window.addEventListener('load',()=>{
+onReady(()=>{
  document.querySelectorAll('input.search').forEach(inp=>{const m=(inp.getAttribute('oninput')||'').match(/'([A-Za-z0-9_]+)'[)]/);if(!m)return;const tid=m[1];
   const v=localStorage.getItem('xf-filt-'+location.pathname+'#'+tid);if(v){inp.value=v;filt(inp,tid)}inp.addEventListener('input',()=>filtSave(tid,inp.value))});
  const cb=document.getElementById('bigOnly');if(cb){const k='xf-chk-'+location.pathname;if(localStorage.getItem(k)==='1'){cb.checked=true;cb.onchange()}cb.addEventListener('change',()=>localStorage.setItem(k,cb.checked?'1':'0'))}
@@ -475,7 +481,7 @@ window.addEventListener('load',()=>{
 
 let SERVE=false,JT=null,LASTRUN={},TOK='';const SRV='http://127.0.0.1:8765';
 async function ping(){try{const r=await fetch('/api/ping',{cache:'no-store'});if(r.ok){const d=await r.json();TOK=d.token||'';SERVE=true;document.documentElement.classList.add('serving');jobsPoll()}}catch(e){}}
-if(location.protocol.startsWith('http'))window.addEventListener('load',ping);
+if(location.protocol.startsWith('http'))onReady(ping);
 /* opened as a file: if the dashboard server is running, switch to the live page (same page, same tab) */
 if(location.protocol==='file:'){const i=location.pathname.lastIndexOf('/ui/');if(i>=0){const rel=location.pathname.slice(i+4)+location.hash;
  fetch(SRV+'/api/ping',{mode:'no-cors',cache:'no-store'}).then(()=>location.replace(SRV+'/'+rel)).catch(()=>{})}}
@@ -561,7 +567,7 @@ function tip(e,k,g,tot){let d=document.getElementById('tip');if(!d){d=document.c
  const ns=[...g.names].sort((a,b)=>b.w*(b.share||1)-a.w*(a.share||1)).slice(0,6).map(n=>n.t).join(', ');
  d.innerHTML=`<b>${k}</b><br>${pc1(g.w)} of portfolio (${(100*g.w/tot).toFixed(0)}% of chart)<br><span class="mut">${ns}${g.names.length>6?'…':''}</span>`;d.style.display='block';d.style.left=(e.clientX+14)+'px';d.style.top=(e.clientY+10)+'px'}
 function tipHide(){const d=document.getElementById('tip');if(d)d.style.display='none'}
-window.addEventListener('load',()=>{if(window.XP)xpRender()});
+onReady(()=>{if(window.XP)xpRender()});
 
 function sortTable(th){const t=th.closest('table'),i=[...th.parentNode.children].indexOf(th),b=t.tBodies[0];
 const asc=th.dataset.s!=='a';[...t.querySelectorAll('th')].forEach(x=>delete x.dataset.s);th.dataset.s=asc?'a':'d';
@@ -571,7 +577,7 @@ const x=num(a),y=num(c);let r=(!isNaN(x)&&!isNaN(y))?x-y:a.localeCompare(c);retu
 document.addEventListener('click',e=>{if(e.target.tagName==='TH'&&e.target.closest('table.sort'))sortTable(e.target)});
 function tab(id,btn){const p=btn.closest('.tabwrap');p.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x.id===id));
 p.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===btn));history.replaceState(null,'','#'+id)}
-window.addEventListener('load',()=>{const h=location.hash.slice(1);if(h){const b=document.querySelector(`.tabs button[data-t="${h}"]`);if(b)b.click()}
+onReady(()=>{const h=location.hash.slice(1);if(h){const b=document.querySelector(`.tabs button[data-t="${h}"]`);if(b)b.click()}
 });
 function theme(){const r=document.documentElement;r.dataset.theme=r.dataset.theme==='light'?'dark':'light';localStorage.setItem('xf-theme',r.dataset.theme)}
 function sideToggle(){const r=document.documentElement;r.classList.toggle('sidemin');localStorage.setItem('xf-side',r.classList.contains('sidemin')?'min':'')}
@@ -1455,7 +1461,7 @@ def build_news(D: dict) -> str:
             "<script>function nFilt(){const h=document.getElementById('nHigh').checked,he=document.getElementById('nHeld').checked,no=document.getElementById('nNoise').checked,"
             "d=+document.getElementById('nDays').value,q=document.getElementById('nQ').value.toLowerCase(),cut=new Date(Date.now()-d*864e5).toISOString().slice(0,10);"
             "document.querySelectorAll('#news tbody tr').forEach(r=>{const l=r.dataset.lvl;let ok=(no||l!=='Noise')&&(!h||l==='High')&&(!he||r.dataset.held==='1')&&(!r.dataset.d||r.dataset.d>=cut)"
-            "&&(!q||r.innerText.toLowerCase().includes(q));r.style.display=ok?'':'none'})}window.addEventListener('load',nFilt);"
+            "&&(!q||r.innerText.toLowerCase().includes(q));r.style.display=ok?'':'none'})}onReady(nFilt);"
             "function nPick(w){document.querySelectorAll('.npk').forEach(c=>c.checked=w==='held'?c.dataset.held==='1':w==='wl'?c.dataset.held==='0':false)}"
             "function nRefreshSel(){const t=[...document.querySelectorAll('.npk:checked')].map(c=>c.value);if(!t.length){alert('tick at least one name');return}act('news_some',{tickers:t})}</script>"]
     return page("News", "".join(body), "news.html")
@@ -1556,7 +1562,7 @@ def build_guide(D: dict) -> str:
          "plus chart images. Add your narrative and podcast picks, Copy markdown into Substack, upload the charts."),
         ("Publish the Expanse Navigator Edition", "<code>uv run expanse reader --password \"…\" --publish</code> builds a read-only copy of the dashboard for "
          "paid subscribers (no buttons, no decisions, no private notes; a privacy scan blocks the build otherwise), encrypts every page and uploads "
-         "it to Acme Pages. Preview without a password: <code>uv run expanse reader</code> and open reader/index.html. See README."),
+         "it to Cloudflare Pages. Preview without a password: <code>uv run expanse reader</code> and open reader/index.html. See README."),
         ("Follow the news", "<b>News</b> page (and 'Latest news' on each company): SEC filings, company press releases and headlines that name the "
          "company, ranked High / Medium with noise hidden. Refresh news updates it (≈30 s; also part of Refresh prices &amp; models). "
          "On a High item, <b>Explain</b> asks an agent what it means for the thesis; decisions still wait for earnings."),
@@ -2047,7 +2053,7 @@ def build_dd(D: dict) -> str:
 <input class='search' id='ddt' style='width:420px' value='{esc(tick)}' placeholder='TICKER TICKER …' oninput='renderTpl()'>
 <input class='search' id='ddn' style='width:520px' placeholder='notes (e.g. take into account the Jefferies conference …)' oninput='renderTpl()'>
 <div id='cpok' class='small g' style='margin-top:6px'></div>{''.join(rows_html)}</div>
-<script>window.addEventListener('load',renderTpl)</script>"""
+<script>onReady(renderTpl)</script>"""
     reminder = ("<div class='card flag w' style='margin-bottom:12px'><b>Reminder — Phase 6 (phone access) not built yet.</b> Planned: "
                 "<code>expanse ui --serve --lan</code> with a PIN for the Samsung S10 at home, and <code>expanse ui --export</code> to a "
                 "Google-Drive snapshot for when away. See HOWTO.md → Backlog / reminders.</div>")
