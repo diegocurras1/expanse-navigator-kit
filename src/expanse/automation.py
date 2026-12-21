@@ -253,7 +253,27 @@ def generate_report(tickers: list[str], title: str, out: Path | None = None) -> 
     _cio = lambda b: ((b['R'].get('three_way') or {}).get('cio_view') or {})  # noqa: E731
     row("CIO view: 5y / long-run (with proposals)", lambda b: (f"**{_pc(_cio(b).get('cagr_5y_eur'))}** / {_pc(_cio(b).get('irr_long_run_eur'))}"
                                                           if _cio(b).get('cagr_5y_eur') is not None else "= your (no proposals)"))
-    row("Expanse engine 5y", lambda b: _pc(((b['R'].get('three_way') or {}).get('expanse_engine') or {}).get('central_5y_eur')))
+    _eng = lambda b: ((b['R'].get('three_way') or {}).get('expanse_engine') or {})  # noqa: E731
+    row("Expanse engine 5y: central / pure DCF", lambda b: f"{_pc(_eng(b).get('central_5y_eur'))} / {_pc(_eng(b).get('pure_dcf_5y_eur'))}")
+
+    def _gap(b):
+        g = _eng(b).get("gap") or {}
+        if not g or "error" in g or b['R'].get('model') != 'unified':
+            return "—"
+        from .unified import gap_steps
+        w = b['R']['weighted']['central']
+        s = gap_steps(g, w['value_today'], w['cagr_5y_eur'])
+        return " · ".join(f"{x['delta_5y_pts']:+.1f}" for x in s[1:])
+    row("Engine → unified 5y gap (pts): discount rate · exit method · business", _gap)
+
+    def _brate(b):
+        br = (b['R'].get('base_rates') or {}).get('y5') or {}
+        x = (br.get('required') or {}).get('unified Base case') or {}
+        if x.get('share_reached') is None:
+            return "—"
+        from .baserates import label
+        return f"{x['cagr']:.1%} → {x['share_reached']:.0%} of {br['n_peers']} peers ({label(x['share_reached'])})"
+    row("Base rate: unified Base 5y revenue CAGR → share of similar companies that did it", _brate)
     row("Floor / upper 5y", lambda b: f"{_pc(b['R']['weighted']['strict']['cagr_5y_eur'])} / {_pc(b['R']['weighted']['upper']['cagr_5y_eur'])}")
     row("P(>15%) 5y", lambda b: f"**{_pc(b['R']['monte_carlo'].get('p_gt_hurdle_5y'), 0)}**")
     row("P(loss) 5y", lambda b: _pc(b['R']['monte_carlo'].get('p_loss_5y'), 0))

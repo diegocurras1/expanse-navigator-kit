@@ -1,6 +1,7 @@
 ---
 description: Refresh one or more names with new facts (filing, price), one combined red/bull check per name. Usage /refresh T1 [T2 ...]
 agent: cio
+model: ica-claude/claude-sonnet-5-5
 ---
 
 Refresh **$ARGUMENTS**. Start by reading `portfolio/state.md`; do not rebuild context from old runs.

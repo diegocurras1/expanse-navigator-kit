@@ -158,7 +158,18 @@ def returns_block(models, drift: float) -> dict:
     return {"price": price, "rows": rows, "price_for_15pct": _r(p15, 4), "drift": drift, "vectors": _cash_vectors(models, drift)}
 
 
+_UT_CACHE: dict | None = None   # set to {} by the dashboard build: one computation per company per rebuild
+
+
 def unified_tables(t: str, R: dict | None = None) -> dict:
+    if _UT_CACHE is not None and R is None:
+        if t not in _UT_CACHE:
+            _UT_CACHE[t] = _unified_tables(t, None)
+        return _UT_CACHE[t]
+    return _unified_tables(t, R)
+
+
+def _unified_tables(t: str, R: dict | None = None) -> dict:
     u = U.load_unified(t)
     _, _, main, models = U.build_models(t, u)
     out = {"ticker": t, "views": {}}

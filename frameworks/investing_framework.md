@@ -157,6 +157,12 @@ Each company is valued three ways and the results are always shown side by side.
     + 6% ERP; first name ACME. USD names keep rf 4% / market 10%; TWD names are built in USD; MXN has its own item.
 - **Value bridge:** every report walks from your sheet's value to today's value one fact at a time (FX, share count,
   debt, cash, claims), then the roll-forward, starting margin, overrides and scenario weighting.
+- **Engine vs unified gap (2026-12-21):** every unified report splits the gap to the Expanse engine into the discount rate,
+  the exit method (the engine's pure DCF with no blend with today's multiple is shown next to its central case) and the
+  business itself. Only the last is a real disagreement about the company.
+- **Base rates (outside view, 2026-12-21):** for the growth each model assumes and the growth the price implies, the share
+  of similar US companies (size and trailing growth) that actually achieved it over 5 and 10 years (SEC data from 2009,
+  `expanse baserates T`). Common / plausible / demanding / rare. Evidence for the debate, never an input.
 
 ### 4.2 CIO view
 Your model with **every proposal applied together**. Where two proposals are alternatives for the same issue, only the

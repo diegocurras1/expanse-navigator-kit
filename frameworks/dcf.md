@@ -224,6 +224,25 @@ Solve for the scale factor on organic growth anchors that makes the strict DCF e
 and separately the growth needed for a 15% central IRR. Report both as the implied revenue CAGR for
 Years 1–5.
 
+### Base rates (outside view, 2026-12-21)
+The reverse DCF says what growth the price needs; base rates say **how often similar companies actually achieved it**.
+`src/expanse/baserates.py`, dataset `research/baserates/revenue_frames.json` (SEC XBRL frames: annual revenue of every
+US-GAAP filer, CY2009 onward, ~11,000 companies; refresh with `expanse baserates --build`). Peers = revenue within ×/÷ 2.5
+(in USD) and trailing 3-year revenue growth within ±5 pts (widened until ≥ 150 peers). Output: the share of peers whose
+5y / 10y revenue CAGR reached the requirement, read as common (≥ 50%) / plausible (≥ 25%) / demanding (≥ 10%) / rare (≥ 3%)
+/ very rare. Shown for the engine (base, price-implied, needed for 15%) and the unified model (Base, Optimistic,
+Conservative). No analyst input goes in, so it checks both models. Limits (printed every time): total revenue incl.
+acquisitions, nominal USD, no sector filter, US filers only, and companies that stopped filing are excluded (survivorship
+bias: true rates are somewhat lower). It is evidence for the debate, not an input: it never changes a value by itself.
+
+## 7b. Engine vs unified gap and the pure DCF (2026-12-21)
+Every unified report splits the engine-to-unified gap into three engine reruns: (1) **discount rate** (engine at the
+unified WACC), (2) **exit method** (engine pure DCF, no blend with today's multiple, at the unified terminal growth),
+(3) the remainder = **the business** (growth, margins, reinvestment, scenarios, model structure). Only (3) is a genuine
+disagreement about the company. The engine's **pure DCF** (the strict case: 30-year forecast + terminal value, no market
+anchor) is shown next to its central case, because the central case's 50/50 blend with today's multiple pulls every name
+toward the market price.
+
 ## 8. Reruns
 Each run stores `assumptions.yaml` and `results.json` under `runs/<date>/`. `changelog.py` sorts
 every difference into: **new facts | price moves | modelling corrections | changed assumptions |

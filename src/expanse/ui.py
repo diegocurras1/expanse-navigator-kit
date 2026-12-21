@@ -604,8 +604,8 @@ READER_BANNER = ""
 READER = False            # True while building the read-only Reader edition (expanse reader)
 READER_XLSX = "xlsx"      # Reader: Excel folder, a random name per build (xlsx/<token>), linked only from encrypted pages
 READER_GROUPS = [
-    ("Portfolio", [("index.html", "Dashboard", "▦"), ("speculative.html", "Speculative", "◈"), ("perf.html", "Performance", "↗"),
-                   ("stress.html", "Stress", "⚡")]),
+    ("Portfolio", [("index.html", "Dashboard", "▦"), ("speculative.html", "Speculative", "◈"), ("builds.html", "Reference builds", "⧉"),
+                   ("perf.html", "Performance", "↗"), ("stress.html", "Stress", "⚡")]),
     ("Analysis", [("models.html", "DCF models", "∑"), ("quality.html", "Quality", "★"), ("watchlist.html", "Watchlist", "◎")]),
     ("About", [("framework.html", "Investing framework", "§"), ("kit.html", "Build your own", "🧭"), ("guide.html", "Navigator guide", "?"),
                ("about.html", "About & disclaimers", "ⓘ")]),
@@ -2077,78 +2077,186 @@ def build_reports(D: dict, out: Path) -> str:
                 f"<table class='sort'><thead><tr><th>Date</th><th>Review</th></tr></thead><tbody>{''.join(links)}</tbody></table>", "reports.html")
 
 
-def _stats_rows(s0: dict, s1: dict | None = None) -> str:
-    keys = [("user5", "5y · the user"), ("userLR", "Long-run · the user"), ("cio5", "5y · CIO view"), ("cioLR", "Long-run · CIO"),
-            ("eng5", "5y · Engine"), ("q", "Quality Q"), ("share_above_hurdle", "Weight ≥15% (the user 5y)"),
-            ("share_below_10_cio", "Weight <10% (CIO 5y)"), ("top5", "Top-5 weight"), ("top10", "Top-10 weight"), ("hhi_eff_n", "Effective # names")]
+STAT_KEYS = [  # (key, label, kind) shared by Fit and Builds; kind: ret = return (coloured), pc = share, n = number
+    ("user5", "5y · the user", "ret"), ("userLR", "Long-run · the user", "ret"), ("cio5", "5y · CIO view", "ret"), ("cioLR", "Long-run · CIO", "ret"),
+    ("eng5", "5y · Engine", "ret"), ("p15", "P(>15%) · weighted avg of names", "pc"), ("q", "Quality Q", "n"),
+    ("user5_coverage", "Modelled weight", "pc"), ("share_above_hurdle", "Weight with 5y ≥ hurdle (the user)", "pc"),
+    ("share_below_10_cio", "Weight with 5y < low line (CIO)", "pc"), ("top5", "Top-5 weight", "pc"), ("top10", "Top-10 weight", "pc"),
+    ("hhi_eff_n", "Effective # names", "n"), ("n", "# names", "n0"),
+    ("exposure.ai_hardware", "AI hardware", "pc"), ("exposure.mag7", "Magnificent 7", "pc"), ("exposure.nordic", "Nordic", "pc"),
+    ("exposure.us_listed", "US-listed", "pc"), ("stale_weight", "Weight on stale prices", "pc"),
+]
+_SECTION = {"exposure.ai_hardware": "Exposures (reported, not capped)", "user5": "Expected return", "top5": "Concentration"}
+
+
+def _sv(s: dict, k: str):
+    if "." in k:
+        a, b = k.split(".", 1)
+        return (s.get(a) or {}).get(b)
+    return s.get(k)
+
+
+def _fmt(k: str, kind: str, x, delta=False) -> str:
+    if x is None:
+        return "—"
+    if kind in ("n", "n0"):
+        return ("+" if delta and x > 0 else "") + nm(x, 0 if kind == "n0" else 1)
+    return pc(x, 1, sign=delta)
+
+
+def _dcell(k: str, kind: str, dv) -> str:
+    if dv is None:
+        return "<td class='n mut'>—</td>"
+    good = -dv if k in ("top5", "top10", "share_below_10_cio", "stale_weight") else dv
+    if k.startswith("exposure.") or k in ("n", "user5_coverage"):
+        good = 0                                          # reported, no good/bad direction
+    return f"<td class='n {'g' if good > 1e-9 else 'b' if good < -1e-9 else 'mut'}'>{_fmt(k, kind, dv, True)}</td>"
+
+
+def _stats_rows(s0: dict, s1: dict | None = None, extra: list | None = None) -> str:
+    """Now / After / Δ rows (Fit), with the shared STAT_KEYS plus sleeves and sector groups."""
+    keys = list(STAT_KEYS) + (extra or [])
     out = []
-    for k, lab in keys:
-        a = s0.get(k)
-        b = s1.get(k) if s1 else None
-        f = (lambda x: nm(x, 1)) if k in ("q", "hhi_eff_n") else (lambda x: pc(x))
+    for k, lab, kind in keys:
+        a, b = _sv(s0, k), (_sv(s1, k) if s1 else None)
         d = ""
-        if s1 is not None and a is not None and b is not None:
-            dv = b - a
-            d = f"<td class='n {'g' if dv > 1e-9 else 'b' if dv < -1e-9 else 'mut'}'>{'+' if dv > 0 else ''}{nm(dv, 1) if k in ('q', 'hhi_eff_n') else pc(dv, 1)}</td>"
-        out.append(f"<tr><td>{lab}</td><td class='n'>{f(a)}</td>" + (f"<td class='n'>{f(b)}</td>{d}" if s1 is not None else "") + "</tr>")
+        if s1 is not None:
+            d = _dcell(k, kind, (b - a) if a is not None and b is not None else None)
+        out.append(f"<tr><td>{esc(lab)}</td><td class='n'>{_fmt(k, kind, a)}</td>" + (f"<td class='n'>{_fmt(k, kind, b)}</td>{d}" if s1 is not None else "") + "</tr>")
     return "".join(out)
 
 
+def _mix_keys(stats: list[dict], field: str) -> list:
+    ks = []
+    for s in stats:
+        for k in (s.get(field) or {}):
+            if k not in ks:
+                ks.append(k)
+    return [(f"{field}.{k}", f"{'Sleeve' if field == 'sleeves' else 'Sector'}: {k}", "pc") for k in ks]
+
+
 def build_fit(D: dict) -> str:
-    from .analytics import REGION_LABEL, fit_all
+    from .analytics import REGION_LABEL, fit_all, thresholds
+    th = thresholds()
+    fits = fit_all()
     body = ["<h1>Portfolio fit — watchlist names</h1><p class='mut'>What adding each watchlist name would do, at the suggested weight, "
             "funded in the decision-rule order: plain satellites first (lowest-ranked first), then near-core satellites, then core (decision rules: never from speculative unless its thesis is broken; "
-            "a switch needs a ≥3-pt expected-return gap AND a thesis-break signal). Run any variant with "
-            "<code>uv run expanse fit TICKER --weight 0.03 --fund TICKER</code>.</p>"]
-    for f in fit_all():
+            f"a switch needs a ≥{th['switch_gap'] * 100:.0f}-pt expected-return gap AND a thesis-break signal). Run any variant with "
+            "<code>uv run expanse fit TICKER --weight 0.03 --fund TICKER</code>. Thresholds come from <code>profile.yaml</code> "
+            f"(hurdle {th['hurdle']:.0%}, low line {th['low_line']:.0%}, stale price &gt; {th['stale_days']} days).</p>"]
+    # forced ranking summary (no ties)
+    tr = []
+    for f in fits:
         c = f["candidate"]
         if "error" in f:
-            body.append(f"<div class='card'><b>{esc(c['ticker'])}</b> — {esc(f['error'])}</div>")
+            tr.append(f"<tr><td class='n'>{f.get('rank', '')}</td><td>{esc(c['ticker'])}</td><td colspan='9' class='mut'>{esc(f['error'])}</td></tr>")
+            continue
+        m, dl = f["metrics"], f.get("delta") or {}
+        nb = sum(1 for k, _ in f["signals"] if k == "bad")
+        nw = sum(1 for k, _ in f["signals"] if k == "warn")
+        fresh = (f"<span class='{'b' if (m.get('age') or 0) > th['stale_days'] else ''}'>{esc(m.get('price_date') or '—')}</span>")
+        tr.append(f"<tr><td class='n'>{f['rank']}</td><td><a href='#fit-{esc(c['ticker'])}'>{esc(c['ticker'])}</a> <span class='pill {esc(c.get('sleeve'))}'>{esc(c.get('sleeve'))}</span></td>"
+                  f"<td class='n'>{pc(f['weight'])}</td>{td_ret(m.get('user5'))}{td_ret(m.get('cio5'))}"
+                  f"{_dcell('user5', 'ret', dl.get('user5'))}{_dcell('cio5', 'ret', dl.get('cio5'))}{_dcell('p15', 'pc', dl.get('p15'))}{_dcell('q', 'n', dl.get('q'))}"
+                  f"<td class='n'>{'<span class=b>' + str(nb) + '</span>' if nb else '0'} / {'<span class=w>' + str(nw) + '</span>' if nw else '0'}</td><td class='small'>{fresh}</td></tr>")
+    body.append("<h2>Ranking</h2><p class='small mut'>Forced ranking, no ties: portfolio Δ 5y on your model, then Δ CIO 5y, then Δ Q. "
+                "Red / amber = count of bad / warning signals. P(&gt;15%) is a weighted average of names, not a joint portfolio probability.</p>"
+                "<div class='tw'><table class='sort'><thead><tr><th class='n'>#</th><th>Candidate</th><th class='n'>Add</th><th class='n'>5y the user</th><th class='n'>5y CIO</th>"
+                "<th class='n'>Δ port. 5y the user</th><th class='n'>Δ port. 5y CIO</th><th class='n'>Δ P(&gt;15%)</th><th class='n'>Δ Q</th>"
+                f"<th class='n'>Bad / warn</th><th>Price date</th></tr></thead><tbody>{''.join(tr)}</tbody></table></div>")
+    for f in fits:
+        c = f["candidate"]
+        if "error" in f:
             continue
         m = f["metrics"]
         sig = "".join(f"<div class='flag {'g' if k == 'good' else 'w' if k == 'warn' else 'b' if k == 'bad' else 'mut'}'>{esc(t)}</div>" for k, t in f["signals"])
+        if (m.get("age") or 0) > th["stale_days"]:
+            sig += f"<div class='flag w'>model price {esc(m.get('price_date'))} is {m['age']} days old: refresh before acting</div>"
         g0, g1 = f["before"].get("geography") or {}, f["after"].get("geography") or {}
         geo = "".join(f"<tr><td>{REGION_LABEL[k]}</td><td class='n'>{pc(g0.get(k))}</td><td class='n'>{pc(g1.get(k))}</td></tr>" for k in g0)
-        body.append(f"<div class='card' style='margin-bottom:14px'><h2 style='margin-top:0'><a href='c/{c['ticker']}.html'>{esc(c['ticker'])}</a> "
+        extra = _mix_keys([f["before"], f["after"]], "sleeves") + _mix_keys([f["before"], f["after"]], "sector_groups")
+        body.append(f"<div class='card' id='fit-{esc(c['ticker'])}' style='margin-bottom:14px'><h2 style='margin-top:0'>#{f['rank']} <a href='c/{c['ticker']}.html'>{esc(c['ticker'])}</a> "
                     f"<span class='mut'>{esc(c.get('name'))}</span> <span class='pill {esc(c.get('sleeve'))}'>{esc(c.get('sleeve'))}</span></h2>"
                     f"<p>Add at <b>{pc(f['weight'])}</b>, funded from <b>{esc(f['fund'])}</b> "
                     f"(its 5y: the user {pc((f['fund_metrics'] or {}).get('user5'))}, CIO {pc((f['fund_metrics'] or {}).get('cio5'))}). "
-                    f"Candidate: the user 5y {pc(m.get('user5'))} / LR {pc(m.get('userLR'))} · CIO {pc(m.get('cio5'))} / {pc(m.get('cioLR'))} · engine {pc(m.get('eng5'))} · Q {nm(m.get('q'))} · confidence {esc(m.get('conf'))}</p>"
+                    f"Candidate: the user 5y {pc(m.get('user5'))} / LR {pc(m.get('userLR'))} · CIO {pc(m.get('cio5'))} / {pc(m.get('cioLR'))} · engine {pc(m.get('eng5'))} · "
+                    f"P(&gt;15%) {pc(m.get('p15'), 0)} · Q {nm(m.get('q'))} · confidence {esc(m.get('conf'))} · "
+                    f"<span class='small mut'>run {esc(m.get('run') or '—')}, price {esc(m.get('price_date') or '—')}</span></p>"
                     f"<div class='grid g3'><div>{sig}</div><div><table><thead><tr><th>Portfolio</th><th class='n'>Now</th><th class='n'>After</th><th class='n'>Δ</th></tr></thead>"
-                    f"<tbody>{_stats_rows(f['before'], f['after'])}</tbody></table></div>"
+                    f"<tbody>{_stats_rows(f['before'], f['after'], extra)}</tbody></table></div>"
                     f"<div><table><thead><tr><th>Revenue geography</th><th class='n'>Now</th><th class='n'>After</th></tr></thead><tbody>{geo}</tbody></table>"
                     f"<div class='small mut'>Same driver: {esc(', '.join(f['overlap']) or 'none')} · same sector: {esc(', '.join(f['same_sector']) or 'none')}</div></div></div></div>")
     return page("Fit", "".join(body), "fit.html")
 
 
 def build_builds(D: dict) -> str:
-    from .analytics import builds
+    """Builds: Current vs reference builds, each metric with its Δ vs Current, turnover, and weights with Δ.
+    Reader edition: comparison only (no sizing alerts, file names or commands)."""
+    from .analytics import REGION_LABEL, builds, thresholds
+    th = thresholds()
     bs = builds()
-    head = "<tr><th>Metric</th>" + "".join(f"<th class='n'>{esc(b['name'])}</th>" for b in bs) + "</tr>"
-    keys = [("user5", "5y · the user", "pc"), ("userLR", "Long-run · the user", "pc"), ("cio5", "5y · CIO view", "pc"), ("cioLR", "Long-run · CIO", "pc"),
-            ("eng5", "5y · Engine", "pc"), ("q", "Quality Q", "n"), ("user5_coverage", "Modelled weight", "pc"), ("share_above_hurdle", "Weight ≥15% (the user)", "pc"),
-            ("top5", "Top-5 weight", "pc"), ("hhi_eff_n", "Effective # names", "n"), ("n", "# names", "n0"), ("invested", "Invested", "pc")]
+    if not bs:
+        return page("Builds", "<h1>Portfolio builds</h1><p class='mut'>No holdings.</p>", "builds.html")
+    cur, alts = bs[0], bs[1:]
+    s0 = cur["stats"]
+    head = ("<tr><th>Metric</th><th class='n'>Current</th>" + "".join(f"<th class='n'>{esc(b['name'])}</th><th class='n mut'>Δ</th>" for b in alts) + "</tr>")
+    keys = (list(STAT_KEYS) + [(f"geography.{g}", REGION_LABEL.get(g, g), "pc") for g in (s0.get("geography") or {})]
+            + _mix_keys([b["stats"] for b in bs], "sleeves") + _mix_keys([b["stats"] for b in bs], "sector_groups"))
+    sec = dict(_SECTION)
+    for pre, lab in (("geography.", "Revenue geography"), ("sleeves.", "Sleeves and sector groups")):
+        first = next((k for k, _, _ in keys if k.startswith(pre)), None)
+        if first:
+            sec[first] = lab
     rows = []
-    for k, lab, f in keys:
-        rows.append(f"<tr><td>{lab}</td>" + "".join(
-            (td_ret(b["stats"].get(k)) if f == "pc" and k in ("user5", "userLR", "cio5", "cioLR", "eng5") else
-             f"<td class='n'>{pc(b['stats'].get(k)) if f == 'pc' else nm(b['stats'].get(k), 0 if f == 'n0' else 1)}</td>") for b in bs) + "</tr>")
-    geo_keys = list((bs[0]["stats"].get("geography") or {}).keys())
-    from .analytics import REGION_LABEL
-    for g in geo_keys:
-        rows.append(f"<tr><td class='mut'>{REGION_LABEL.get(g, g)}</td>" + "".join(f"<td class='n mut'>{pc((b['stats'].get('geography') or {}).get(g))}</td>" for b in bs) + "</tr>")
-    rows.append("<tr><td>Sizing alerts <span class='mut small'>(reference)</span></td>" + "".join(
-        f"<td class='n {'w' if b.get('sizing_flags') else 'g'}' title='{esc(chr(10).join(b.get('sizing_flags') or []))}'>{len(b.get('sizing_flags') or [])}</td>" for b in bs) + "</tr>")
-    notes = "".join(f"<li><b>{esc(b['name'])}</b>: {esc(b.get('note'))} {('(' + esc(b['file']) + ')') if b.get('file') else ''}"
-                    + (f"<br><span class='small w'>{esc(' · '.join(b['sizing_flags']))}</span>" if b.get('sizing_flags') else "") + "</li>" for b in bs)
-    # weights side by side
-    tick = sorted({t for b in bs for t in (b.get("weights") or {})}, key=lambda t: -(bs[0]["weights"].get(t, 0)))
-    wt = "<tr><th>Ticker</th>" + "".join(f"<th class='n'>{esc(b['name'])}</th>" for b in bs) + "</tr>" + "".join(
-        f"<tr><td>{esc(t)}</td>" + "".join(f"<td class='n'>{pc((b.get('weights') or {}).get(t)) if (b.get('weights') or {}).get(t) else '—'}</td>" for b in bs) + "</tr>" for t in tick)
-    return page("Builds", f"<h1>Portfolio builds</h1><p class='mut'>Compare the current portfolio with alternative builds in <code>portfolio/builds/*.yaml</code> "
-                f"({{name, note, weights: {{TICKER: weight}}}}). Create reference builds with <code>uv run expanse builds --suggest</code>; edit or add your own.</p>"
-                f"<div class='tw'><table class='sort'><thead>{head}</thead><tbody>{''.join(rows)}</tbody></table></div><ul class='small'>{notes}</ul>"
-                f"<details><summary>Weights by build</summary><div class='tw'><table class='sort'>{wt}</table></div></details>", "builds.html")
+    for k, lab, kind in keys:
+        if k in sec:
+            rows.append(f"<tr><td colspan='{2 + 2 * len(alts)}' class='small mut' style='padding-top:10px'><b>{esc(sec[k])}</b></td></tr>")
+        a = _sv(s0, k)
+        cells = (td_ret(a) if kind == "ret" else f"<td class='n'>{_fmt(k, kind, a)}</td>")
+        for b in alts:
+            x = _sv(b["stats"], k)
+            cells += (td_ret(x) if kind == "ret" else f"<td class='n'>{_fmt(k, kind, x)}</td>")
+            cells += _dcell(k, kind, (x or 0) - (a or 0) if (x is not None or a is not None) else None)
+        rows.append(f"<tr><td>{esc(lab)}</td>{cells}</tr>")
+    rows.append(f"<tr><td colspan='{2 + 2 * len(alts)}' class='small mut' style='padding-top:10px'><b>Change</b></td></tr>")
+    rows.append("<tr><td>Turnover vs Current <span class='mut small'>(one-way)</span></td><td class='n mut'>—</td>"
+                + "".join(f"<td class='n'>{pc(b['turnover'])}</td><td></td>" for b in alts) + "</tr>")
+    rows.append("<tr><td>Current names left out</td><td class='n mut'>—</td>"
+                + "".join(f"<td class='n {'w' if b['missing'] else ''}' title='{esc(', '.join(b['missing']))}'>{len(b['missing'])}</td><td class='small mut'>{esc(', '.join(b['missing'][:4]))}</td>" for b in alts) + "</tr>")
+    if not READER:
+        rows.append("<tr><td>Sizing alerts <span class='mut small'>(reference)</span></td>" + "".join(
+            (f"<td class='n {'w' if b.get('sizing_flags') else 'g'}' title='{esc(chr(10).join(b.get('sizing_flags') or []))}'>{len(b.get('sizing_flags') or [])}</td>"
+             + ("" if b is cur else "<td></td>")) for b in bs) + "</tr>")
+    if READER:
+        rule = {"return_tilted_cio": "the same names, weights tilted toward the CIO-view 5y return (speculative and unmodelled names unchanged)",
+                "quality_tilted": "the same names, weights tilted toward quality Q (speculative and unmodelled names unchanged)"}
+        notes = "".join(f"<li><b>{esc(b['name'])}</b>: {esc('current weights' if b is cur else rule.get((b.get('file') or '').removesuffix('.yaml'), 'an alternative weighting'))}</li>" for b in bs)
+        intro = ("<p class='mut'>The current portfolio next to mechanical reference builds: the same names reweighted by one rule each "
+                 "(for example toward the CIO-view return, or toward quality). They show how much return, quality and concentration a different "
+                 "weighting would trade, measured on the same models. <b>They are comparisons, not planned trades or recommendations.</b> "
+                 "P(&gt;15%) is a weighted average of names, not a joint portfolio probability.</p>")
+    else:
+        notes = "".join(f"<li><b>{esc(b['name'])}</b>: {esc(b.get('note'))} {('(' + esc(b['file']) + ')') if b.get('file') else ''}"
+                        + (f"<br><span class='small w'>{esc(' · '.join(b['sizing_flags']))}</span>" if b.get('sizing_flags') else "") + "</li>" for b in bs)
+        intro = ("<p class='mut'>Compare the current portfolio with alternative builds in <code>portfolio/builds/*.yaml</code> "
+                 "({name, note, weights: {TICKER: weight}}). Create reference builds with <code>uv run expanse builds --suggest</code> "
+                 "(<code>--force</code> rewrites them from today's holdings); edit or add your own. Δ = build − Current; green = better on the "
+                 f"metric, exposures uncoloured. Thresholds from <code>profile.yaml</code> (hurdle {th['hurdle']:.0%}, low line {th['low_line']:.0%}, "
+                 f"stale &gt; {th['stale_days']} days). P(&gt;15%) is a weighted average of names, not a joint portfolio probability.</p>")
+    stale = s0.get("stale") or []
+    if stale:
+        intro += f"<p class='small w'>Stale model prices (&gt; {th['stale_days']} days): {esc(', '.join(stale))}.</p>"
+    # weights side by side, with Δ vs Current, sorted by the largest absolute change in any build
+    w0 = cur["weights"]
+    tick = sorted({t for b in bs for t in b["weights"]},
+                  key=lambda t: (-max([abs(b["weights"].get(t, 0) - w0.get(t, 0)) for b in alts] or [0]), -w0.get(t, 0), t))
+    wt = ("<thead><tr><th>Ticker</th><th class='n'>Current</th>" + "".join(f"<th class='n'>{esc(b['name'])}</th><th class='n mut'>Δ</th>" for b in alts) + "</tr></thead><tbody>"
+          + "".join(f"<tr><td>{esc(t)}</td><td class='n'>{pc(w0.get(t)) if w0.get(t) else '—'}</td>" + "".join(
+              f"<td class='n'>{pc(b['weights'].get(t)) if b['weights'].get(t) else '—'}</td>{_dcell('n_w', 'pc', b['weights'].get(t, 0) - w0.get(t, 0))}" for b in alts) + "</tr>" for t in tick)
+          + "</tbody>")
+    return page("Builds", f"<h1>Portfolio builds</h1>{intro}"
+                f"<div class='tw'><table><thead>{head}</thead><tbody>{''.join(rows)}</tbody></table></div><ul class='small'>{notes}</ul>"
+                f"<details open><summary>Weights by build (sorted by largest change)</summary><div class='tw'><table class='sort'>{wt}</table></div></details>", "builds.html")
 
 
 def build_perf(D: dict) -> str:
@@ -2834,6 +2942,15 @@ def paths_html(t: str, u: dict) -> str:
 # ------------------------------------------------------------------ build
 
 def build(open_browser: bool = False) -> Path:
+    from . import dcf_tables as _DT
+    _DT._UT_CACHE = {}          # cache unified tables for this rebuild only (inputs cannot change mid-build)
+    try:
+        return _build(open_browser)
+    finally:
+        _DT._UT_CACHE = None
+
+
+def _build(open_browser: bool = False) -> Path:
     out = root() / "ui"
     out.mkdir(exist_ok=True)
     (out / "assets").mkdir(exist_ok=True)

@@ -47,6 +47,14 @@ def cmd_run(args):
     q = load_quality(t)
     r = run_valuation(a)
     rev = reverse_dcf(a) if a.variant != "holdco_nav" else None
+    if rev and "base_case" in rev:
+        try:
+            from .baserates import for_engine
+            br = for_engine(a, rev)
+            if br:
+                rev["base_rates"] = br
+        except Exception as e:  # noqa: BLE001
+            rev["base_rates"] = {"error": f"{type(e).__name__}: {e}"}
     Q = quality_score(q) if q else None
     central = r.weighted["central"]["cagr_5y_eur"]
     rank = None
@@ -90,7 +98,41 @@ def cmd_run(args):
 
 
 def cmd_reverse(args):
-    _p(reverse_dcf(load_assumptions(args.ticker)))
+    a = load_assumptions(args.ticker)
+    rev = reverse_dcf(a)
+    try:
+        from .baserates import for_engine
+        br = for_engine(a, rev)
+        if br:
+            rev["base_rates"] = br
+    except Exception as e:  # noqa: BLE001
+        rev["base_rates"] = {"error": str(e)}
+    _p(rev)
+
+
+def cmd_baserates(args):
+    from . import baserates as B
+    if args.build:
+        p = B.build()
+        print(f"dataset → {p.relative_to(root())}")
+    if not B.available():
+        sys.exit("no dataset: run `expanse baserates --build`")
+    if args.ticker:
+        a = load_assumptions(args.ticker)
+        rev = reverse_dcf(a)
+        print("\n".join(B.render(B.for_engine(a, rev), f"{args.ticker}: base rates for the engine's reverse DCF")))
+        try:
+            from .unified import build_models
+            _, _, main, _ = build_models(args.ticker)
+            ub = B.for_unified(args.ticker, main, a)
+            if ub:
+                print()
+                print("\n".join(B.render(ub, f"{args.ticker}: base rates for the unified decision model")))
+        except FileNotFoundError:
+            pass
+    elif args.revenue is not None:
+        req = {f"{x:.1%}": x for x in args.cagr}
+        print(json.dumps(B.base_rate(args.revenue, args.trailing, req, args.horizon), indent=2))
 
 
 def cmd_quality(args):
@@ -513,11 +555,11 @@ def cmd_fit(args):
 def cmd_builds(args):
     from .analytics import builds, suggest_builds
     if args.suggest:
-        for p in suggest_builds():
+        for p in suggest_builds(force=getattr(args, "force", False)):
             print("wrote", p.relative_to(root()))
     for b in builds():
         s = b["stats"]
-        print(f"{b['name']:28} the user 5y {pct(s.get('user5'))} | CIO {pct(s.get('cio5'))} | engine {pct(s.get('eng5'))} | Q {s.get('q') or 0:.1f} | top-5 {pct(s.get('top5'))} | eff-N {s.get('hhi_eff_n'):.1f}")
+        print(f"{b['name']:28} the user 5y {pct(s.get('user5'))} | CIO {pct(s.get('cio5'))} | engine {pct(s.get('eng5'))} | Q {s.get('q') or 0:.1f} | P15 avg {pct(s.get('p15'))} | top-5 {pct(s.get('top5'))} | eff-N {s.get('hhi_eff_n'):.1f} | turnover {pct(b.get('turnover'))}")
 
 
 def cmd_perf(args):
@@ -853,7 +895,8 @@ def main(argv=None):
     s = sp.add_parser("fit", help="assess adding a watchlist name to the portfolio")
     s.add_argument("ticker"); s.add_argument("--weight", type=float); s.add_argument("--fund"); s.set_defaults(fn=cmd_fit)
     s = sp.add_parser("builds", help="compare portfolio builds (portfolio/builds/*.yaml)")
-    s.add_argument("--suggest", action="store_true"); s.set_defaults(fn=cmd_builds)
+    s.add_argument("--suggest", action="store_true")
+    s.add_argument("--force", action="store_true", help="with --suggest: rewrite the reference builds from today's holdings"); s.set_defaults(fn=cmd_builds)
     s = sp.add_parser("perf", help="approximate performance of current weights vs S&P 500 / NDX")
     s.add_argument("--force", action="store_true"); s.set_defaults(fn=cmd_perf)
     s = sp.add_parser("pack", help="reflow filings + write sources/pack.md (compact research index)")
@@ -867,6 +910,11 @@ def main(argv=None):
     s = sp.add_parser("new"); s.add_argument("ticker"); s.add_argument("--sleeve", choices=["core", "satellite", "speculative", "watchlist"])
     s.add_argument("--symbol"); s.add_argument("--name"); s.set_defaults(fn=cmd_new)
     s = sp.add_parser("status"); s.add_argument("tickers", nargs="*"); s.set_defaults(fn=cmd_status)
+    s = sp.add_parser("baserates", help="outside view: share of similar companies that reached a revenue CAGR (SEC XBRL frames)")
+    s.add_argument("ticker", nargs="?"); s.add_argument("--build", action="store_true", help="download / refresh the dataset")
+    s.add_argument("--revenue", type=float, help="ad-hoc: revenue in USD m"); s.add_argument("--trailing", type=float)
+    s.add_argument("--cagr", type=float, nargs="+", default=[0.10, 0.15]); s.add_argument("--horizon", type=int, default=5)
+    s.set_defaults(fn=cmd_baserates)
     for name, fn in [("validate", cmd_validate), ("reverse", cmd_reverse), ("quality", cmd_quality),
                      ("edgar", cmd_edgar)]:
         s = sp.add_parser(name)

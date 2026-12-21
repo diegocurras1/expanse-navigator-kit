@@ -24,7 +24,8 @@ def render(a, r, qscore=None, rank=None, reverse=None, quality=None) -> str:
     L.append("| Metric | Value |\n|---|---|")
     L.append(f"| Central 5y CAGR (EUR, prob-weighted) | **{pct(w['central']['cagr_5y_eur'])}** |")
     L.append(f"| Central 10y CAGR (EUR) | {pct(w['central']['cagr_10y_eur'])} |")
-    L.append(f"| Strict (floor) / Upper 5y CAGR (EUR) | {pct(w['strict']['cagr_5y_eur'])} / {pct(w['upper']['cagr_5y_eur'])} |")
+    L.append(f"| Pure DCF 5y CAGR (EUR; strict case, no blend with today's multiple) | **{pct(w['strict']['cagr_5y_eur'])}** |")
+    L.append(f"| Upper 5y CAGR (EUR; today's multiple holds) | {pct(w['upper']['cagr_5y_eur'])} |")
     L.append(f"| P(>15%) 5y / 10y | **{pct(mc.get('p_gt_hurdle_5y'), 0)}** / {pct(mc.get('p_gt_hurdle_10y'), 0)} |")
     L.append(f"| P(loss) 5y | {pct(mc.get('p_loss_5y'), 0)} |")
     L.append(f"| MC central 5y P10 / P50 / P90 | {pct(mc.get('central_5y_eur_p10'))} / {pct(mc.get('central_5y_eur_p50'))} / {pct(mc.get('central_5y_eur_p90'))} |")
@@ -82,6 +83,10 @@ def render(a, r, qscore=None, rank=None, reverse=None, quality=None) -> str:
             elif k:
                 L.append(f"- {k}: {reverse.get(k)}")
         L.append(f"- base case: Y1–5 revenue CAGR {pct(reverse['base_case']['revenue_cagr_y1_5'])}")
+        if reverse.get("base_rates"):
+            from .baserates import render as _br
+            L.append("")
+            L += _br(reverse["base_rates"])
     if quality is not None:
         L.append("")
         L.append("## Quality factors")

@@ -43,8 +43,30 @@ def render_unified(t: str, R: dict, res: dict) -> str:
     else:
         L.append("| CIO view | = your unified (no proposed changes) | | | | |")
     if e0:
-        L.append(f"| Expanse engine ({e0.get('run')}; {e0.get('variant') or 'engine'} — a method difference, not a data disagreement) | {num(e0.get('value_today'), 2)} | {pct(e0.get('upside'))} | "
-                 f"{pct(e0.get('central_5y_eur'))} | n/a (exit-multiple model) | — |")
+        L.append(f"| Expanse engine, central ({e0.get('run')}; {e0.get('variant') or 'engine'}; DCF + today's-multiple exit) | {num(e0.get('value_today'), 2)} | {pct(e0.get('upside'))} | "
+                 f"{pct(e0.get('central_5y_eur'))} | {pct(e0.get('irr_long_run_eur'))} | — |")
+        if e0.get("pure_dcf_value") is not None:
+            pv = e0["pure_dcf_value"]
+            L.append(f"| Expanse engine, pure DCF (no market-multiple anchor; own WACC {pct(e0.get('wacc'), 2)}) | {num(pv, 2)} | "
+                     f"{pct(pv / m['price'] - 1)} | {pct(e0.get('pure_dcf_5y_eur'))} | {pct(e0.get('irr_long_run_eur'))} | — |")
+    G = (e0 or {}).get("gap") or {}
+    if G and "error" not in G:
+        from .unified import gap_steps
+        L += ["", "## Engine vs unified: where the gap comes from",
+              "Each step is a full engine rerun; the last step is the disagreement about the business itself "
+              "(growth, margins, reinvestment, scenarios and model structure).", "",
+              "| Step | Value/share | 5y EUR | Change (value / 5y) |", "|---|---|---|---|"]
+        for s in gap_steps(G, w["value_today"], w["cagr_5y_eur"]):
+            ch = "" if s["delta_value_pct"] is None else f"{pct(s['delta_value_pct'])} / {s['delta_5y_pts']:+.1f} pts ({s['source']})"
+            L.append(f"| {s['step']} | {num(s['value_ps'], 2)} | {pct(s['cagr_5y_eur'])} | {ch} |")
+        if G.get("note"):
+            L.append(f"\n_{G['note']}._")
+    elif G.get("error"):
+        L += ["", f"_engine gap decomposition unavailable: {G['error']}_"]
+    BR = res.get("base_rates")
+    if BR:
+        from .baserates import render as _br
+        L += [""] + _br(BR, "Base rates: how often similar companies grew this fast (outside view)")
     X = res.get("equity") or {}
     if X:
         L += ["", "## Method cross-checks"]

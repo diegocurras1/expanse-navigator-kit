@@ -101,6 +101,14 @@ uv run pytest                         # engine tests
   rebuilds the dashboard, republishes Navigator and exports to Muse.
 - **Subagents:** one company per call, with the step caps in the agent files. Engine changes are separate coding tasks,
   not done inside a research phase.
+- **Batch reruns:** prefix every command in a multi-ticker loop with `EXPANSE_NO_UI=1` (each engine command otherwise
+  rebuilds the whole dashboard, ~10 s) and run `uv run expanse ui` once at the end.
+- **Routine batch & test offload (`Sonnet 5.5`):** After writing engine code or applying overrides, delegate multi-ticker
+  validation sweeps (`uv run expanse ...` across multiple holdings) and full `uv run pytest` test runs to `@general`
+  (`Sonnet 5.5`) rather than streaming long outputs into the primary Opus session.
+- **Closeout & search offload (`Haiku 5.5`):** Delegate file discovery to `@explore` (`Haiku 5.5`) and routine post-run
+  checks (`portfolio/state.md` updates, `git status` / `git diff --stat`) to `@monitor` (`Haiku 5.5`) unless the user
+  explicitly invokes `/wrapup`.
 - **Changing your model (2026-12-15):** his model changes only when he asks in a session ("apply X to EXMP"). Then
   apply it at once as an `overrides:` entry (`reason: "accepted proposal: <name>"`, `ruling: "the user <date>: …"`), mark the
   contrast item `proposed: false, accepted: <date>`, rerun, report the measured effect and add a journal line. A rejection

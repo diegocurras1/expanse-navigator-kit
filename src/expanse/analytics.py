@@ -35,27 +35,60 @@ def geography() -> dict:
     return (yaml.safe_load(p.read_text()) or {}).get("companies", {}) if p.exists() else {}
 
 
+def thresholds() -> dict:
+    """Decision thresholds used by Fit / Builds, read from profile.yaml (defaults = the 2026-12 values)."""
+    p = load_profile()
+    g = p.get("portfolio_guidance") or {}
+    val = lambda k, d: (g.get(k) or {}).get("value", d) if isinstance(g.get(k), dict) else d  # noqa: E731
+    return {"hurdle": float((p.get("objectives") or {}).get("target_cagr", 0.15)),
+            "switch_gap": float((g.get("switch_rule") or {}).get("min_expected_return_gap", 0.03)),
+            "low_line": float(val("low_return_line", 0.10)),
+            "fallback_initial": float(val("fallback_initial", 0.07)),
+            "stale_days": int(val("stale_price_days", 30))}
+
+
 def metrics(t: str) -> dict:
-    """Three views + quality + confidence for one ticker from the latest runs."""
+    """Three views + quality + confidence + freshness for one ticker from the latest runs."""
     from .ui import latest_runs, views
-    u, e, _, _ = latest_runs(t)
+    u, e, ur, er = latest_runs(t)
     v = views(u, e)
+    pdate = ((u or {}).get("market") or {}).get("price_date") or ((e or {}).get("market") or {}).get("price_date")
+    age = None
+    try:
+        age = (dt.date.today() - dt.date.fromisoformat(str(pdate)[:10])).days
+    except Exception:  # noqa: BLE001
+        pass
     return {"user5": v["user5"], "userLR": v["userLR"], "cio5": v["cio5"] if v.get("has_cio") else v["user5"],
             "cioLR": v["cioLR"] if v.get("has_cio") else v["userLR"], "eng5": v["eng5"], "q": v["q"], "conf": v["conf"],
-            "p15": v["p15"], "modelled": v["model"] is not None}
+            "p15": v["p15"], "modelled": v["model"] is not None, "run": ur or er,
+            "price_date": str(pdate)[:10] if pdate else None, "age": age}
 
 
 def _w(rows):
     return {r["ticker"]: float(r.get("weight") or 0) for r in rows}
 
 
-def portfolio_stats(weights: dict[str, float], meta: dict[str, dict] | None = None) -> dict:
-    """Weighted views, quality, concentration, exposures for a weight map {ticker: weight}."""
-    meta = meta or {}
+def turnover(w0: dict[str, float], w1: dict[str, float]) -> float:
+    """One-way turnover between two weight maps: half the sum of absolute weight changes."""
+    return sum(abs(float(w1.get(t, 0)) - float(w0.get(t, 0))) for t in set(w0) | set(w1)) / 2
+
+
+def _rows_by_ticker() -> dict:
+    h = holdings()
+    return {r["ticker"]: r for r in (h.get("candidates") or []) + (h.get("watchlist") or []) + h["positions"]}
+
+
+def portfolio_stats(weights: dict[str, float], meta: dict[str, dict] | None = None, rows: dict | None = None) -> dict:
+    """Weighted views, quality, P(>15%), concentration, exposures for a weight map {ticker: weight}.
+    'p15' is the weight-average of each name's P(>15%), NOT a joint portfolio probability (no correlation model)."""
+    from .sleeves import sector_group
+    meta = meta if meta is not None else {}
+    th = thresholds()
+    rows = rows if rows is not None else _rows_by_ticker()
     geo = geography()
     tot = sum(weights.values()) or 1
     out = {"n": len([w for w in weights.values() if w > 0]), "invested": tot}
-    for k in ("user5", "userLR", "cio5", "cioLR", "eng5", "q"):
+    for k in ("user5", "userLR", "cio5", "cioLR", "eng5", "q", "p15"):
         xs = []
         for t, w in weights.items():
             m = meta.get(t) or metrics(t)
@@ -82,10 +115,29 @@ def portfolio_stats(weights: dict[str, float], meta: dict[str, dict] | None = No
         g["china"] += w * (x.get("china") or 0)
     out["geography"] = {k: v / cov for k, v in g.items()} if cov else {}
     out["geography_coverage"] = cov / tot
-    p15 = [(w, (meta.get(t) or {}).get("p15")) for t, w in weights.items() if (meta.get(t) or {}).get("p15") is not None]
-    out["share_above_hurdle"] = sum(w for t, w in weights.items() if ((meta.get(t) or {}).get("user5") or -1) >= 0.15) / tot
+    out["share_above_hurdle"] = sum(w for t, w in weights.items() if ((meta.get(t) or {}).get("user5") or -1) >= th["hurdle"]) / tot
     out["share_below_10_cio"] = sum(w for t, w in weights.items() if ((meta.get(t) or {}).get("cio5") is not None
-                                                                     and meta[t]["cio5"] < 0.10)) / tot
+                                                                     and meta[t]["cio5"] < th["low_line"])) / tot
+    # exposures (reported, not capped): same definitions as portfolio.exposures (ETF look-through where given)
+    ex = {"ai_hardware": 0.0, "mag7": 0.0, "nordic": 0.0, "us_listed": 0.0}
+    sleeves, groups = {}, {}
+    for t, w in weights.items():
+        r = rows.get(t) or {}
+        tags, lt = set(r.get("tags") or []), r.get("lookthrough") or {}
+        ex["ai_hardware"] += w * lt.get("ai_hardware", 1.0 if "ai_hardware" in tags else 0.0)
+        ex["mag7"] += w * lt.get("mag7", 1.0 if "mag7" in tags else 0.0)
+        ex["nordic"] += w * (1.0 if "nordic" in tags else 0.0)
+        ex["us_listed"] += w * (1.0 if r.get("listing") == "US" else 0.0)
+        s = r.get("sleeve") or "—"
+        sleeves[s] = sleeves.get(s, 0) + w
+        g = sector_group(r) if r else "—"
+        groups[g] = groups.get(g, 0) + w
+    out["exposure"] = {k: v / tot for k, v in ex.items()}
+    out["sleeves"] = {k: v / tot for k, v in sorted(sleeves.items(), key=lambda x: -x[1])}
+    out["sector_groups"] = {k: v / tot for k, v in sorted(groups.items(), key=lambda x: -x[1])}
+    stale = [t for t, w in weights.items() if w > 0 and ((meta.get(t) or {}).get("age") or 0) > th["stale_days"]]
+    out["stale"] = sorted(stale)
+    out["stale_weight"] = sum(weights[t] for t in stale) / tot
     return out
 
 
@@ -110,7 +162,8 @@ def fit(candidate: str, weight: float | None = None, fund: str | None = None) ->
     if cand is None:
         raise KeyError(f"{candidate} not in holdings or watchlist")
     rk = P.build_rankings(h)
-    mx = 0.07                                      # fallback initial reference (no global maximum since 2026-12-09)
+    th = thresholds()
+    mx = th["fallback_initial"]                    # fallback initial reference (no global maximum since 2026-12-09)
     cur_w = next((float(r["weight"]) for r in pos if r["ticker"] == cand["ticker"]), 0.0)
     from .sleeves import size_flag, suggest
     sug = suggest(cand["ticker"], cand)
@@ -152,21 +205,21 @@ def fit(candidate: str, weight: float | None = None, fund: str | None = None) ->
     tags = set(cand.get("tags") or [])
     # verdict signals
     sig = []
-    hurdle = 0.15
+    hurdle, gap_min = th["hurdle"], th["switch_gap"]
     d5, c5 = m.get("user5"), m.get("cio5")
     if d5 is None and m.get("eng5") is None:
         sig.append(("data", "no model yet: run a /dd first"))
     else:
         if (d5 or -1) >= hurdle and (c5 or -1) >= hurdle:
-            sig.append(("good", f"clears the 15% hurdle on your and the CIO view ({d5:.1%} / {c5:.1%})"))
+            sig.append(("good", f"clears the {hurdle:.0%} hurdle on your and the CIO view ({d5:.1%} / {c5:.1%})"))
         elif (d5 or -1) >= hurdle:
-            sig.append(("warn", f"clears 15% only on your inputs ({d5:.1%}); CIO view {c5:.1%}"))
+            sig.append(("warn", f"clears {hurdle:.0%} only on your inputs ({d5:.1%}); CIO view {c5:.1%}"))
         else:
-            sig.append(("bad", f"below the 15% hurdle (the user {d5:.1%}" + (f", CIO {c5:.1%}" if c5 is not None else "") + ")"))
+            sig.append(("bad", f"below the {hurdle:.0%} hurdle (the user {d5:.1%}" + (f", CIO {c5:.1%}" if c5 is not None else "") + ")"))
         if mf and mf.get("user5") is not None and d5 is not None:
             gap = d5 - mf["user5"]
-            sig.append(("good" if gap >= 0.03 else "warn", f"expected-return gap vs first funding source {fund_first}: {gap:+.1%} "
-                        f"(switch rule needs ≥ 3 pts AND a thesis-break signal at {fund_first})"))
+            sig.append(("good" if gap >= gap_min else "warn", f"expected-return gap vs first funding source {fund_first}: {gap:+.1%} "
+                        f"(switch rule needs ≥ {gap_min * 100:.0f} pts AND a thesis-break signal at {fund_first})"))
     q = m.get("q")
     if q is not None:
         sig.append(("good" if q >= 80 else "warn" if q >= 70 else "bad", f"quality Q {q:.1f} vs portfolio {s0['q']:.1f}"))
@@ -232,7 +285,25 @@ def fit_all() -> list[dict]:
             out.append(fit(r["ticker"]))
         except Exception as e:  # noqa: BLE001
             out.append({"candidate": r, "error": str(e)})
-    return out
+    return rank_fits(out)
+
+
+def rank_fits(fits: list[dict]) -> list[dict]:
+    """Forced ranking of Fit results (no ties): portfolio Δ 5y on your model, then Δ CIO 5y, Δ Q, ticker.
+    Names without a model (or with an error) rank last. Sets f['rank'] and f['delta']."""
+    def d(f, k):
+        a, b = (f.get("before") or {}).get(k), (f.get("after") or {}).get(k)
+        return (b - a) if a is not None and b is not None else None
+    for f in fits:
+        f["delta"] = {k: d(f, k) for k in ("user5", "cio5", "eng5", "q", "p15", "top5", "hhi_eff_n")} if "error" not in f else {}
+    def key(f):
+        dl = f.get("delta") or {}
+        has = "error" not in f and (f.get("metrics") or {}).get("modelled") and dl.get("user5") is not None
+        return (0 if has else 1, -(dl.get("user5") or 0), -(dl.get("cio5") or 0), -(dl.get("q") or 0), f["candidate"]["ticker"])
+    fits = sorted(fits, key=key)
+    for i, f in enumerate(fits, 1):
+        f["rank"] = i
+    return fits
 
 
 # ------------------------------------------------------------------ builds
@@ -240,7 +311,7 @@ def fit_all() -> list[dict]:
 def builds() -> list[dict]:
     """portfolio/builds/*.yaml: {name, note, weights: {ticker: weight}} (weights may sum to <1 = cash)."""
     d = root() / "portfolio" / "builds"
-    out = [{"name": "Current", "note": "holdings.yaml", "weights": _w(holdings()["positions"])}]
+    out = [{"name": "Current", "note": "current holdings (drifted to latest prices)", "weights": _w(holdings()["positions"])}]
     if d.exists():
         for p in sorted(d.glob("*.yaml")):
             b = yaml.safe_load(p.read_text()) or {}
@@ -248,13 +319,19 @@ def builds() -> list[dict]:
             b["file"] = p.name
             out.append(b)
     meta: dict = {}
+    rows = _rows_by_ticker()
+    w0 = out[0]["weights"]
     for b in out:
-        b["stats"] = portfolio_stats({k: float(v) for k, v in (b.get("weights") or {}).items()}, meta)
-        b["sizing_flags"] = sizing_flags(b.get("weights") or {})
+        b["weights"] = {k: float(v) for k, v in (b.get("weights") or {}).items()}
+        b["stats"] = portfolio_stats(b["weights"], meta, rows)
+        b["sizing_flags"] = sizing_flags(b["weights"])
+        b["turnover"] = turnover(w0, b["weights"])
+        b["missing"] = sorted(set(w0) - set(b["weights"]))      # current names the build omits
+        b["added"] = sorted(set(b["weights"]) - set(w0))
     return out
 
 
-def suggest_builds() -> list[Path]:
+def suggest_builds(force: bool = False) -> list[Path]:
     """Write two reference builds if none exist: 'Return-tilted' (CIO view) and 'Quality-tilted', each
     a reweighting of current holdings only (no new names), between 1% and each name's sizing alert (profile.yaml sizing)."""
     d = root() / "portfolio" / "builds"
@@ -275,7 +352,7 @@ def suggest_builds() -> list[Path]:
         return {k: round(v / s, 4) for k, v in ws.items()}
     for name, key in (("return_tilted_cio", "cio5"), ("quality_tilted", "q")):
         p = d / f"{name}.yaml"
-        if p.exists():
+        if p.exists() and not force:
             continue
         base = {r["ticker"]: float(r["weight"]) for r in pos}
         tilt = {}
@@ -288,7 +365,7 @@ def suggest_builds() -> list[Path]:
             scale = 1 + (x - ref) / (0.15 if key == "cio5" else 20)
             tilt[t] = w * max(0.3, min(1.8, scale))
         ws = norm(tilt)
-        p.write_text(yaml.safe_dump({"name": name.replace("_", " ").title(), "note":
+        p.write_text(yaml.safe_dump({"name": {"return_tilted_cio": "Return-tilted (CIO)", "quality_tilted": "Quality-tilted"}[name], "note":
                                      f"Auto reference build {dt.date.today()}: current names reweighted by {key} (speculative and unmodelled unchanged), bounds 1% to each name's sizing alert. Edit freely.",
                                      "weights": ws}, sort_keys=False))
         written.append(p)

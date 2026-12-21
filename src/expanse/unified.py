@@ -1168,9 +1168,20 @@ def run_unified(t: str, mc: bool = True) -> dict:
                    "central_10y_eur": er["weighted"]["central"].get("cagr_10y_eur"),
                    "p_gt_15": (er.get("monte_carlo") or {}).get("p_gt_hurdle_5y"),
                    "value_today": v, "upside": v / mk["price"] - 1 if mk.get("price") else None,
-                   "wacc": mk.get("wacc"), "price": mk.get("price")}
+                   "wacc": mk.get("wacc"), "price": mk.get("price"),
+                   # pure DCF (strict case: 30-year forecast + terminal value, no blend with today's multiple)
+                   "pure_dcf_value": er["weighted"]["strict"]["value_today"] * conv,
+                   "pure_dcf_5y_eur": er["weighted"]["strict"]["cagr_5y_eur"]}
     except Exception:  # noqa: BLE001
         pass
+    gap = engine_gap(t, main, eng)
+    if eng is not None and gap is not None:
+        eng["gap"] = gap
+    try:
+        from .baserates import for_unified
+        brates = for_unified(t, main)
+    except Exception as ex:  # noqa: BLE001
+        brates = {"error": f"{type(ex).__name__}: {ex}"}
     contrast = contrast_impacts(t, u, models) if u.get("contrast") else []
     # CIO view: your unified model + every proposed change applied together (one set, no double counts by
     # construction: proposals are written as alternatives to each other only when marked `proposed: true` once)
@@ -1205,7 +1216,72 @@ def run_unified(t: str, mc: bool = True) -> dict:
             "sheet": {"value_ps": sheet_v, "price": sheet_price, "upside": d_raw["sheet"].get("upside"),
                       "wacc": (d_raw.get("wacc") or {}).get("value") if sheet_v is not None else None,
                       "tab": d_raw["tab"], "main_source": u.get("main_source", "user")},
-            "engine": eng, "cio_view": cio, "contrast": contrast, "buyzone": bz, "drift": drift}
+            "engine": eng, "cio_view": cio, "contrast": contrast, "buyzone": bz, "drift": drift, "base_rates": brates}
+
+
+def engine_gap(t: str, main, eng: dict | None) -> dict | None:
+    """Split the engine-vs-unified gap into its sources (2026-12-21).
+
+    Steps, each measured by the engine (no estimates):
+      0. engine central (its own WACC band, 50/50 DCF + today's-multiple exit)
+      1. + discount rate: the same engine at the unified model's WACC          -> "discount rate"
+      2. + exit method: pure DCF (strict case, no multiple blend) at that WACC
+         and the unified terminal growth                                         -> "exit method"
+      3. unified decision model                                                  -> "operating forecast and structure"
+    The remainder in step 3 is the genuine disagreement about the business (growth, margins, reinvestment, scenarios).
+    """
+    if not eng or main.layout not in ("standard", "serial"):
+        return None
+    try:
+        import copy as _c
+
+        from .io import load_assumptions
+        from .scenarios import run_valuation
+
+        a = load_assumptions(t)
+        if a.variant == "holdco_nav":
+            return None
+        r0 = run_valuation(a, mc=False)
+        mk = r0.market
+        conv = (mk["price"] / mk["price_reporting_ccy"]) if mk.get("price_reporting_ccy") else 1.0
+        w_u, g_u = float(main.W1), float(main.tgr)
+        b = _c.deepcopy(a)
+        b.wacc.base.value = w_u - sum(x.value for x in b.wacc.adders)
+        r1 = run_valuation(b, mc=False)
+        c = _c.deepcopy(b)
+        c.terminal.growth.value = min(g_u, w_u - 0.005)
+        for sc in c.scenarios.values():
+            if sc.terminal_growth is not None:
+                sc.terminal_growth = c.terminal.growth.value
+        r2 = run_valuation(c, mc=False)
+
+        def pt(r, case):
+            w = r.weighted[case]
+            return {"value_ps": float(w["value_today"]) * conv, "cagr_5y_eur": float(w["cagr_5y_eur"])}
+        s0, s1, s2 = pt(r0, "central"), pt(r1, "central"), pt(r2, "strict")
+        return {"engine_wacc": float(a.wacc.total()), "unified_wacc": w_u, "unified_tgr": g_u,
+                "engine_tgr": float(a.terminal.growth.value),
+                "engine_central": s0, "engine_central_at_unified_wacc": s1, "engine_pure_dcf_at_unified_wacc": s2,
+                "engine_pure_dcf_own_wacc": pt(r0, "strict"),
+                "note": ("serial: unified WACC = year-1 rate (it fades later)" if main.layout == "serial" else "")}
+    except Exception as ex:  # noqa: BLE001
+        return {"error": f"{type(ex).__name__}: {ex}"}
+
+
+def gap_steps(g: dict, unified_value: float, unified_5y: float) -> list[dict]:
+    """Rows for the report: value/share and 5y at each step, and the change caused by each source."""
+    s0, s1, s2 = g["engine_central"], g["engine_central_at_unified_wacc"], g["engine_pure_dcf_at_unified_wacc"]
+    pts = [("Expanse engine, central (own WACC {:.2%}, DCF + today's-multiple exit)".format(g["engine_wacc"]), s0, None),
+           ("+ discount rate: unified WACC {:.2%}".format(g["unified_wacc"]), s1, "discount rate"),
+           ("+ exit method: pure DCF (no multiple blend), terminal growth {:.2%}".format(g["unified_tgr"]), s2, "exit method"),
+           ("= unified decision model", {"value_ps": unified_value, "cagr_5y_eur": unified_5y}, "operating forecast and structure")]
+    out, prev = [], None
+    for lab, s, src in pts:
+        out.append({"step": lab, "source": src, "value_ps": s["value_ps"], "cagr_5y_eur": s["cagr_5y_eur"],
+                    "delta_value_pct": (s["value_ps"] / prev["value_ps"] - 1) if prev and prev["value_ps"] else None,
+                    "delta_5y_pts": (s["cagr_5y_eur"] - prev["cagr_5y_eur"]) * 100 if prev else None})
+        prev = s
+    return out
 
 
 def _engine_cross(t: str) -> dict | None:
@@ -1221,7 +1297,9 @@ def _engine_cross(t: str) -> dict | None:
                 "irr_long_run_eur": mk.get("irr_long_run_eur"), "central_10y_eur": er["weighted"]["central"].get("cagr_10y_eur"),
                 "p_gt_15": (er.get("monte_carlo") or {}).get("p_gt_hurdle_5y"), "value_today": v,
                 "upside": v / mk["price"] - 1 if mk.get("price") else None, "wacc": mk.get("wacc"), "price": mk.get("price"),
-                "variant": er.get("variant")}
+                "variant": er.get("variant"),
+                "pure_dcf_value": er["weighted"]["strict"]["value_today"] * conv,
+                "pure_dcf_5y_eur": er["weighted"]["strict"]["cagr_5y_eur"]}
     except Exception:  # noqa: BLE001
         return None
 
@@ -1434,7 +1512,7 @@ def results_json(t: str, R: dict) -> dict:
                       "cio_view": R.get("cio_view")},
         "cio_view": R.get("cio_view"),
         "contrast": R["contrast"], "bridge": R["bridge"], "quality_score": Q, "ranking_score": rank, "speculative": opt,
-        "buyzone": R["buyzone"],
+        "buyzone": R["buyzone"], "base_rates": R.get("base_rates"),
     }
 
 

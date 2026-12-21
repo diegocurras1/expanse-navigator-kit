@@ -286,7 +286,7 @@ def irr_vec(cf: np.ndarray) -> np.ndarray:
     hi = np.full(cf.shape[0], 3.0)
     npv = lambda r: (cf / (1 + r[:, None]) ** t).sum(axis=1)  # noqa: E731
     f_lo = npv(lo)
-    for _ in range(80):
+    for _ in range(52):          # interval 3.95 / 2^52 ≈ 9e-16: at double precision (80 steps added nothing)
         mid = (lo + hi) / 2
         f_mid = npv(mid)
         same = np.sign(f_mid) == np.sign(f_lo)
