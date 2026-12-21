@@ -345,7 +345,7 @@ and chained across them, so trades don't distort it.
   1. filings (10-K / 10-Q / 20-F / annual reports);
   2. letters, results presentations, earnings calls and investor-relations material. Every DD reads the **latest call plus
      the 3 before it** (and an investor day from the last 2 years): `expanse transcripts` takes them from your notes folder
-     folders first, then Motley Fool. The analyst writes one ≤ 500-word call digest; the other agents read the digest;
+     folders first, then Motley Fool, then the company's IR site where one is set in settings.yaml (the file is saved into notes folder). The analyst writes one ≤ 500-word call digest; the other agents read the digest;
   3. your TIKR / Koyfin / Fiscal.ai exports;
   4. reputable third parties.
   your own notes are checklists, never inputs.

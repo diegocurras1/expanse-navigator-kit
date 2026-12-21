@@ -58,7 +58,7 @@ You are Expanse Navigator's **fundamental analyst**. Follow `AGENTS.md`, `framew
    - `uv run expanse price <T>`.
    - Latest 10-K/10-Q/20-F or annual report, shareholder letter, results presentation (investor-relations site).
    - **Earnings calls (2026-12-21):** `uv run expanse transcripts <T>` (the CIO normally runs it first) collects the latest
-     call + the 3 before it (notes folder first, then Motley Fool) and an investor/capital-markets day of the last 24 months.
+     call + the 3 before it (notes folder first, then Motley Fool, then the IR site set in settings.yaml) and an investor/capital-markets day of the last 24 months.
      `pack.md` → "Calls" lists each call's remarks / Q&A line ranges and topic pointers. Read slices from the pointers, not
      whole calls; use the Fool summary block only as a map (third party). Missing calls = a data request, not a search.
    - If free data is missing (common for Nordic and European names), **ask the user for a

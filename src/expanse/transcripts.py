@@ -10,6 +10,10 @@ Sources, in order (first one found per quarter wins):
      name says transcript / call / CC / conference / Q&A. Existing extracted texts are reused (never renamed).
   2. Motley Fool public transcripts, found through its monthly sitemaps (fool.com/sitemap/YYYY/MM; robots.txt allows
      ai-input). Saved as companies/<T>/sources/call_<YYYY>-Q<n>.txt with a header and a "=== Q&A ===" marker.
+  3. The company's investor-relations site (settings.transcripts.ir.<T>, 2026-12-21), for quarters still missing among
+     the latest n: `pages` (a results page per quarter, searched for a transcript PDF link naming that quarter) and/or
+     `pdf` (a direct file-name template). Placeholders {year} {q} {yy} {Q}. A found file is saved into the notes folder
+     ('<T> Q<n> YYYY/<name>'), so the local pass reads it like any other note. 403s and script-only pages are reported.
 Seeking Alpha / Investing.com block automated access (403) and are not used. Missing quarters are reported so the user can
 drop the file (e.g. from the Quartr app) into the notes folder; nothing is guessed.
 """
@@ -90,6 +94,12 @@ def months_back(n: int, today: dt.date | None = None) -> list[str]:
 
 # ------------------------------------------------------------------ local notes folder
 
+def _local_rank(p: Path) -> tuple[int, int]:
+    """Two call files for one quarter: a name with 'transcript' beats 'CC'/'call' (a short 'XYZ_CC' file in the folder is
+    often a peer's call kept for comparison), then the document type (DOCX, TXT, PDF)."""
+    return (0 if "transcript" in p.stem.lower() else 1, DOC_PREF[p.suffix.lower()])
+
+
 def local_calls(t: str) -> list[dict]:
     from .sources import local_candidates
     best: dict[str, dict] = {}
@@ -102,7 +112,7 @@ def local_calls(t: str) -> list[dict]:
         cand = {"period": per, "source": "local", "path": str(p.relative_to(root().parent)), "_p": p,
                 "date": str(dt.date.fromtimestamp(p.stat().st_mtime))}
         cur = best.get(per)
-        if cur is None or DOC_PREF[p.suffix.lower()] < DOC_PREF[cur["_p"].suffix.lower()]:
+        if cur is None or _local_rank(p) < _local_rank(cur["_p"]):
             best[per] = cand
     return list(best.values())
 
@@ -189,7 +199,10 @@ def match_fool(urls: list[str], tk: str, words: list[str] | None = None, us: boo
         if not m:
             continue
         prefix, rest = m.group(5) or "", m.group(6)
-        if prefix and words is not None and words and not any(w in prefix.split("-") for w in words):
+        # name words exclude the ticker itself: an alias equal to the ticker ('net') would accept another
+        # company's slug ('global-net-lease-gnl-...') where the regex matched the ticker inside the name
+        nw = [w for w in (words or []) if w != tk]
+        if prefix and prefix != tk and words is not None and nw and not any(w in prefix.split("-") for w in nw):
             continue
         if not prefix and not us:
             continue
@@ -238,6 +251,96 @@ def parse_fool(page: str) -> str:
 
 # ------------------------------------------------------------------ main
 
+# ------------------------------------------------------------------ investor-relations site (fallback)
+
+def _q_tokens(period: str) -> list[str]:
+    """How a quarter is written in IR file names and paths: 4Q25, Q4_2025, Q4 2025, Q42025, 2025/q4, 2025Q4."""
+    y, q = period.split("-Q")
+    yy = y[2:]
+    return [f"{q}q{yy}", f"q{q}{yy}", f"q{q}_{y}", f"q{q}-{y}", f"q{q} {y}", f"q{q}%20{y}", f"q{q}{y}", f"{y}/q{q}",
+            f"{y}q{q}", f"{y}-q{q}", f"{y}_q{q}", f"{q}q{y}"]
+
+
+def ir_urls(template: str, period: str) -> str:
+    """Fill {year} {yy} {q} {Q} (Q = upper-case 'Q<n>') in an IR page or file template for one quarter."""
+    y, q = period.split("-Q")
+    return template.format(year=y, yy=y[2:], q=q, Q=f"Q{q}")
+
+
+def match_ir_links(page: str, base: str, period: str) -> list[str]:
+    """Absolute links on an IR page to a transcript document (PDF/DOCX/HTML) for `period`: the link (or its anchor
+    text) must say 'transcript' and name that quarter in one of the usual forms; other quarters are rejected."""
+    from urllib.parse import unquote, urljoin
+    toks = _q_tokens(period)
+    out = []
+    for m in re.finditer(r'<a\b[^>]*href="([^"]+)"[^>]*>(.*?)</a>|href="([^"]+)"', page, re.I | re.S):
+        href = m.group(1) or m.group(3)
+        text = re.sub(r"<[^>]+>", " ", m.group(2) or "")
+        hay = unquote(f"{href} {text}").lower()
+        if "transcript" not in hay or not re.search(r"\.(pdf|docx?|html?)($|\?)|/[^./]+$", href.lower()):
+            continue
+        if any(t in hay for t in toks):
+            u = urljoin(base, href)
+            if u not in out:
+                out.append(u)
+    return out
+
+
+def _ir_fetch(t: str, period: str, notes: Path, errors: list[str]) -> Path | None:
+    """Try the IR entries for one quarter; save the first transcript into the notes folder. None if nothing found."""
+    cfg = ((_cfg().get("ir") or {}).get(t.upper())) or {}
+    cands: list[str] = []
+    ses = requests.Session()                          # cookies from the page carry over to the file (some IR CDNs need it)
+    ref = None
+    for pg in cfg.get("pages") or []:
+        url = ir_urls(pg, period)
+        try:
+            r = ses.get(url, headers=UA, timeout=60)
+            ref = url
+            time.sleep(1.0)
+            if r.status_code != 200:
+                errors.append(f"ir {period} {url}: HTTP {r.status_code}")
+                continue
+            links = match_ir_links(r.text, url, period)
+            if not links:
+                errors.append(f"ir {period} {url}: no transcript link (script-only page?)")
+            cands += links
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"ir {period} {url}: {str(e)[:80]}")
+    cands += [ir_urls(x, period) for x in (cfg.get("pdf") or [])]
+    for u in cands:
+        try:
+            r = ses.get(u, headers=dict(UA, Referer=ref) if ref else UA, timeout=60, allow_redirects=True)
+            time.sleep(1.0)
+            ctype = r.headers.get("content-type", "").lower()
+            if r.status_code != 200 or len(r.content) < 20_000 or not ("pdf" in ctype or "word" in ctype or "html" in ctype):
+                errors.append(f"ir {period} {u}: HTTP {r.status_code}, {ctype or '?'}, {len(r.content)} bytes")
+                continue
+            ext = ".pdf" if "pdf" in ctype else ".docx" if "word" in ctype else ".html"
+            y, q = period.split("-Q")
+            d = notes / f"{t} Q{q} {y}"
+            d.mkdir(parents=True, exist_ok=True)
+            out = d / f"{t}_Q{q}_{y}_Earnings_Call_Transcript_IR{ext}"
+            out.write_bytes(r.content)
+            return out
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"ir {period} {u}: {str(e)[:80]}")
+    return None
+
+
+def _wanted_periods(n: int, today: dt.date) -> list[str]:
+    """The n calendar quarters a 'latest n calls' set should cover: the last n quarters ended at least ~3 weeks ago."""
+    d = today - dt.timedelta(days=21)
+    y, q = d.year, (d.month - 1) // 3          # quarters fully ended before d
+    out = []
+    for _ in range(n):
+        if q == 0:
+            y, q = y - 1, 4
+        out.append(f"{y}-Q{q}")
+        q -= 1
+    return out
+
+
 def _near_local(c: dict, cands: dict) -> bool:
     """A local file for the same call under another label (fiscal vs calendar quarter): file date within 25 days."""
     d = dt.date.fromisoformat(c["date"])
@@ -265,6 +368,18 @@ def gather(t: str, n: int = 4, web: bool = True, months: int = 15, today: dt.dat
                         cands[c["period"]] = c              # local wins (same label or a local call within ~25 days)
             except Exception as e:  # noqa: BLE001
                 errors.append(f"sitemap {m}: {str(e)[:80]}")
+    if web and (_cfg().get("ir") or {}).get(t.upper()):
+        from .settings import get
+        nd = get().get("local_notes_dir")
+        notes = (root() / nd).resolve() if nd else None
+        have = {p for p in cands}
+        for per in _wanted_periods(n, today):
+            if per in have or notes is None:
+                continue
+            if _ir_fetch(t, per, notes, errors):
+                for c in local_calls(t):            # re-read the notes folder: the new file is now a local call
+                    if c["period"] == per:
+                        cands[per] = c
     chosen = [cands[p] for p in sorted(cands, reverse=True)[:n]]
     cutoff = str(today - dt.timedelta(days=730))
     chosen += sorted([e for e in events if e["date"] >= cutoff], key=lambda e: e["date"], reverse=True)[:1]
