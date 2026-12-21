@@ -316,6 +316,9 @@ and chained across them, so trades don't distort it.
 
 - **Act only at earnings or quarterly reviews**, not on headlines. News is for information; the **Explain** button
   records what an item means for the thesis but changes nothing.
+- **Event checks (`/event`)** between earnings: one researched brief per news item (`research/events/`), one modelling channel per
+  name, measured in memory (and across holdings when more than one is exposed). Outcome: nothing, a measured contrast item for
+  You, or a flag when a thesis-break line is hit. Never a trade by itself.
 - **Switch rule:** replace a holding only if the expected-return gap is **at least 3 points a year and** a pre-written
   thesis-break test for that holding has failed.
 - **Thesis-break tests (monitors):** each name carries tests written in advance by the red team ("the thesis is wrong

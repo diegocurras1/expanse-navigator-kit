@@ -440,6 +440,26 @@ def cmd_pstress(args_):
         print(f"{sc['label']:42} value {sc['value_move']:+.1%} | 5y {sc['d5_0']:.1%} -> {sc['d5_1']:.1%} (core+satellite, {sc['covered_weight']:.0%} of portfolio)")
 
 
+def cmd_estress(args):
+    """Event stress (/event): one case per name, 'T:key=value;key=value'; weighted by holdings."""
+    from .extras import event_stress
+    cases = {}
+    for a in args.cases:
+        t, c = a.split(":", 1)
+        cases[t.upper()] = c
+    r = event_stress(cases, args.prob)
+    for x in r["rows"]:
+        if "error" in x:
+            print(f"  {x['ticker']:9} ERROR {x['error']}")
+            continue
+        print(f"  {x['ticker']:9} weight {x['weight']:5.1%} | value {x['value_move']:+.1%} | 5y {x['d5_0']:.1%} -> {x['d5_1']:.1%} "
+              f"({100 * (x['d5_1'] - x['d5_0']):+.1f} pts) | {x['case']}")
+    line = f"portfolio (held {r['held_weight']:.1%}): value {r['portfolio_value_move']:+.2%} | 5y {100 * r['portfolio_d5_pts']:+.2f} pts"
+    if "prob" in r:
+        line += f" | at p={r['prob']:.0%}: 5y {100 * r['portfolio_d5_pts_expected']:+.2f} pts"
+    print(line)
+
+
 def cmd_refresh(args):
     """Latest price -> model facts -> rerun unified (+ outcomes, + engine with --engine). One UI rebuild at the end."""
     from . import refresh as R
@@ -879,6 +899,10 @@ def main(argv=None):
     s.add_argument("--force", action="store_true"); s.add_argument("--days", type=int, default=14); s.set_defaults(fn=cmd_calendar)
     s = sp.add_parser("pstress", help="portfolio stress scenarios -> portfolio/stress.json")
     s.set_defaults(fn=cmd_pstress)
+    s = sp.add_parser("estress", help="event stress across names: 'T:key=value;...' per name, weighted by holdings (nothing written)")
+    s.add_argument("cases", nargs="+", help="e.g. ACME:stress.growth={add: -0.03, ramp: 3}")
+    s.add_argument("--prob", type=float, default=None, help="event probability 0-1 (adds a probability-weighted line)")
+    s.set_defaults(fn=cmd_estress)
     s = sp.add_parser("refresh", help="latest price -> facts -> rerun models (all holdings + watchlist by default)")
     s.add_argument("tickers", nargs="*"); s.add_argument("--all", action="store_true"); s.add_argument("--engine", action="store_true")
     s.add_argument("--no-rerun", action="store_true"); s.set_defaults(fn=cmd_refresh)

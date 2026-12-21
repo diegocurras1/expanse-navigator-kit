@@ -247,8 +247,9 @@ def apply_overrides(d: dict, ovs: list[dict]) -> dict:
             # an explicitly set case is absolute: later path_base re-anchoring must not shift it again
             d.setdefault("_fixed_cases", set()).add((table, case))
         elif k.startswith("stress."):
-            # stress.<growth|margin|organic> = {add: x, ramp: n}: permanent shock on the ROLLED per-year paths of every
-            # case, phased in linearly over years 1..n (full from year n on). Applied in Model() after all path
+            # stress.<growth|margin|organic> = {add: x, ramp: n[, years: k]}: shock on the ROLLED per-year paths of every
+            # case, phased in linearly over years 1..n (full from year n on); permanent, or with years: k only in years
+            # 1..k = a one-off LEVEL loss (e.g. revenue lost to an export rule, /event 2026-12-21). Applied in Model() after all path
             # overrides, so it also hits explicit growth/margin paths (engine-built cross-checks). organic = the serial
             # structure's organic growth of the acquired base. Stress scenarios only (2026-12-17, AI disruption).
             what = k.split(".", 1)[1]
@@ -445,7 +446,10 @@ class Model:
         # stress.<growth|margin|organic> (stress scenarios only): permanent shock phased in over `ramp` years
         for what, s in (d.get("_stress") or {}).items():
             n = max(int(s.get("ramp", 1)), 1)
-            sh_ = lambda L: float(s["add"]) * np.minimum(np.arange(1, L + 1) / n, 1.0)  # noqa: E731
+            # years: the shock applies only in years 1..years (a one-off LEVEL loss, /event 2026-12-21); default = permanent
+            yrs_ = int(s["years"]) if s.get("years") else None
+            sh_ = lambda L: float(s["add"]) * np.minimum(np.arange(1, L + 1) / n, 1.0) * \
+                (np.arange(1, L + 1) <= yrs_ if yrs_ else 1.0)  # noqa: E731
             if self.layout == "standard" and what in ("growth", "margin"):
                 i = 0 if what == "growth" else 1
                 for c in list(self.tables):

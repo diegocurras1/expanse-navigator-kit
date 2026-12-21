@@ -513,3 +513,49 @@ def stress_all(write: bool = True) -> dict:
         p = root() / "portfolio" / "stress.json"
         p.write_text(json.dumps(out, indent=1, default=str))
     return out
+
+
+# ------------------------------------------------------------------ event stress (2026-12-21, /event)
+
+def event_stress(cases: dict[str, str], prob: float | None = None) -> dict:
+    """Portfolio effect of one event mapped per name: {ticker: 'key=value;key=value'} measured in memory on each unified
+    model (same override keys as ustress), weighted by current holding weights. Watchlist names are measured but carry
+    weight 0. `prob` (0-1) adds a probability-weighted portfolio line. Nothing is written."""
+    from . import unified as U
+    import yaml as _y
+    pos = {r["ticker"]: float(r["weight"]) for r in _holdings()["positions"]}
+    rows, w_cov, d0, d1, vm = [], 0.0, 0.0, 0.0, 0.0
+    for t, case in cases.items():
+        w = pos.get(t, 0.0)
+        try:
+            u, _, _, models = U.build_models(t)
+            price = models[0][0].price
+            drift = (u.get("currency") or {}).get("fx_drift_vs_eur", 0.0)
+            w0 = U._weighted(models, price, drift)
+            ovs = []
+            for part in case.split(";"):
+                k, v = part.split("=", 1)
+                o = {"key": k.strip(), "value": _y.safe_load(v)}
+                if "@" in o["key"]:
+                    o["key"], o["model"] = o["key"].split("@", 1)
+                ovs.append(o)
+            _, _, _, ms = U.build_models(t, u, ovs)
+            w1 = U._weighted(ms, price, drift)
+        except Exception as e:  # noqa: BLE001
+            rows.append({"ticker": t, "weight": w, "error": f"{type(e).__name__}: {e}"})
+            continue
+        r = {"ticker": t, "weight": w, "case": case, "d5_0": w0["cagr_5y_eur"], "d5_1": w1["cagr_5y_eur"],
+             "value_move": (w1["value_today"] / w0["value_today"] - 1) if w0["value_today"] else None}
+        rows.append(r)
+        if w and r["d5_0"] is not None and r["d5_1"] is not None:
+            w_cov += w
+            d0 += w * r["d5_0"]
+            d1 += w * r["d5_1"]
+            vm += w * (r["value_move"] or 0.0)
+    out = {"rows": rows, "held_weight": w_cov,
+           # portfolio-level: the event moves only the exposed names; the rest of the book is unchanged
+           "portfolio_d5_pts": (d1 - d0) if w_cov else 0.0, "portfolio_value_move": vm}
+    if prob is not None:
+        out["prob"] = prob
+        out["portfolio_d5_pts_expected"] = out["portfolio_d5_pts"] * prob
+    return out

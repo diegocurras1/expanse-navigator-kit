@@ -49,6 +49,7 @@ uv run expanse gsheet EXMP            # read your Google-Drive DCF tabs -> sheet
 uv run expanse unified-init EXMP      # create companies/EXMP/unified.yaml (facts, roll-forward, contrast)
 uv run expanse unified EXMP           # unified DCF -> companies/EXMP/runs/<date>_unified/ (json, md, xlsx)
 uv run expanse ustress EXMP "wacc.value=0.09"   # in-memory stress of the unified model
+uv run expanse estress "EXMP:stress.growth={add: -0.03, ramp: 3}" "EXMP:..." --prob 0.3   # event across holdings (/event)
 uv run expanse validate EXMP          # schema and framework checks
 uv run expanse run EXMP               # full valuation -> companies/EXMP/runs/<date>/ (json, md, xlsx)
 uv run expanse reverse EXMP           # what the price implies
@@ -78,7 +79,8 @@ uv run pytest                         # engine tests
   **[unverified]**. Use exact dates. Flag stale figures.
 
 ## Decision rules
-- Act only at earnings or quarterly reviews, not on headlines.
+- Act only at earnings or quarterly reviews, not on headlines. Between them, `/event` researches a news item once, measures it
+  per name (`ustress`, or `estress` across holdings) and can only flag a decision when it hits a pre-written thesis-break line.
 - Switch only if the expected-return gap is ≥ ~3 points a year **and** a pre-written thesis-break
   signal has been hit.
 - Fund new ideas in this order: lowest-ranked plain satellites, then near-core satellites, then core. **Never** fund from the
@@ -93,7 +95,7 @@ uv run pytest                         # engine tests
   assumptions, unchanged assumptions.
 
 ## Session discipline (2026-12-15)
-- **One session = one job** (`/refresh T…`, `/dd T…`, `/earnings T Qx-YYYY`, `/fixes`, `/review`). Then `/wrapup`, and
+- **One session = one job** (`/refresh T…`, `/dd T…`, `/earnings T Qx-YYYY`, `/calls T…`, `/event "…" T…`, `/fixes`, `/review`). Then `/wrapup`, and
   close the session. Long sessions re-read their whole history every step; that made one session cost ~220M tokens in 3 days.
 - **Start every session by reading `portfolio/state.md`.** It is the hand-off: open fixes, pending decisions, blocked
   items, data requests, next jobs. Do not rebuild context from old runs or the journal unless the job needs it.
