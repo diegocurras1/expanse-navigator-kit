@@ -137,10 +137,13 @@ def refresh_price(t: str, snap: dict | None = None) -> dict:
     log = {"ticker": t, "ok": True, "price": new, "date": date, "written": [], "skipped": []}
     cd = company_dir(t)
     for fname, parent, ccy_keys in (("unified.yaml", "facts", [r"\n\s+price"]), ("assumptions.yaml", "market", ["trading_currency"]),
-                                    ("outcomes.yaml", "start", ["price_currency"])):
+                                    ("outcomes.yaml", "start", ["price_currency"]),
+                                    ("speculative.yaml", "start", ["price_currency", "currency"])):
         p = cd / fname
         if not p.exists():
             continue
+        if fname in ("outcomes.yaml", "speculative.yaml") and not _filled(p):
+            continue   # unfilled template (e.g. a core name's outcome tree): nothing to refresh, and the run would fail
         txt = p.read_text()
         if fname == "unified.yaml":
             import re
@@ -161,18 +164,35 @@ def refresh_price(t: str, snap: dict | None = None) -> dict:
     return log
 
 
-def rerun(t: str, engine: bool = False) -> list[str]:
-    """Rerun the models after a fact change (subprocess so each run is isolated). No UI rebuild here."""
+def _filled(p) -> bool:
+    """True when a speculative / outcome-tree file has real start facts (shares), i.e. is not the blank template."""
+    import yaml
+    try:
+        d = yaml.safe_load(p.read_text()) or {}
+    except Exception:  # noqa: BLE001
+        return False
+    st = d.get("start") or {}
+    sh = st.get("shares_fully_diluted", st.get("shares"))
+    v = sh.get("value") if isinstance(sh, dict) else sh
+    return v is not None
+
+
+def rerun(t: str, engine: bool = True) -> list[str]:
+    """Rerun the models after a fact change (subprocess so each run is isolated). No UI rebuild here.
+
+    The engine runs first (2026-12-21): assumptions.yaml carries the new price, so its saved run must match it (the
+    unified report's engine cross-check, gap split and `expanse apply` all read the latest engine run)."""
     cd = company_dir(t)
     out = []
     exe = [sys.executable, "-m", "expanse.cli"]
     steps = []
-    if (cd / "unified.yaml").exists():
-        steps.append(["unified", t])
-    if (cd / "outcomes.yaml").exists():
-        steps.append(["outcomes", t])
     if engine and (cd / "assumptions.yaml").exists():
         steps.append(["run", t])
+    if (cd / "unified.yaml").exists():
+        steps.append(["unified", t])
+    if ((cd / "speculative.yaml").exists() and _filled(cd / "speculative.yaml")) or \
+            ((cd / "outcomes.yaml").exists() and _filled(cd / "outcomes.yaml")):
+        steps.append(["outcomes", t])
     for s in steps:
         r = subprocess.run(exe + s, capture_output=True, text=True, cwd=root(), env={**__import__("os").environ, "EXPANSE_NO_UI": "1"})
         out.append(f"$ expanse {' '.join(s)} -> exit {r.returncode}")
