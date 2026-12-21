@@ -1,7 +1,6 @@
 ---
 description: Call delta for researched holdings - fetch the last 4 earnings calls, write the call digest, measure what contradicts the model. Usage /calls T [T...]
 agent: cio
-model: ica-claude/claude-sonnet-5-5
 ---
 
 Call delta (not a re-DD) for: **$ARGUMENTS**. the user 2026-12-21: holdings first, watchlist next; his models change only when he asks.

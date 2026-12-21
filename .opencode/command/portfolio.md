@@ -1,7 +1,6 @@
 ---
 description: Portfolio snapshot - exposures (look-through), guidance flags, rankings, deployable cash.
 agent: cio
-model: ica-claude/claude-sonnet-5-5
 ---
 
 Run `uv run expanse portfolio` and `uv run expanse rank`. Summarise:

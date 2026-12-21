@@ -1,7 +1,6 @@
 ---
 description: Re-model existing companies on the current conventions (keep research). Usage /rerun TICKER [TICKER...]
 agent: cio
-model: ica-claude/claude-sonnet-5-5
 ---
 For each ticker in $ARGUMENTS:
 0. If the user has a tab for T: `uv run expanse gsheet T`, refresh facts and roll-forward in `unified.yaml`, then `uv run expanse unified T`
