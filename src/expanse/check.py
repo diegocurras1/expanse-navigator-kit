@@ -106,4 +106,11 @@ def run() -> list[tuple[str, str]]:
             out += check_one(t)
         except Exception as ex:  # noqa: BLE001
             out.append(("WARN", f"{t}: check failed ({type(ex).__name__}: {ex})"))
+    # verdict.yaml (2026-12-21): required for researched watchlist names (cards + Summary tab); held names fall back to
+    # the thesis text until /refresh or /earnings writes one, so a missing verdict there is not reported.
+    from .verdict import check_all
+    held = {p["ticker"] for p in h.get("positions") or []}
+    for line in check_all([t for t in names if t not in held]) + [x for x in check_all(sorted(held)) if "no verdict.yaml" not in x]:
+        lvl, msg = line.split(" ", 1)
+        out.append(("WARN" if lvl == "WARN" else "INFO", msg))
     return out

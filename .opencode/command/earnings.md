@@ -16,3 +16,4 @@ Run an earnings review for **$1**, period **$2**.
    - expected-return change, split into facts, price and assumptions;
    - action or no action under the decision rules.
    Add a dated entry to `thesis.md`, and to `portfolio/journal.md` if an action is proposed.
+   **Verdict card (2026-12-21):** write or update `companies/T/verdict.yaml` (`uv run expanse verdict T --draft` for a draft): status, a one-line action, ≤3 lines on the business, ≤3 why-own / ≤3 why-not-yet lines, what the price implies, the next gate (event + date). Plain words for any reader; sizing or funding only in `private_note` (never shown in the Navigator). The decision number is not typed: the dashboard reads it from the runs. `uv run expanse verdict T` must show no `!` lines.

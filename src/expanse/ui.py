@@ -32,6 +32,11 @@ FACTOR_LABEL = {"growth_runway": "Growth runway", "durability": "Durability", "m
                 "economic_spread": "Economic spread", "dependencies": "Dependencies", "capital_allocation": "Capital allocation",
                 "governance": "Governance", "balance_sheet": "Balance sheet"}
 HURDLE = 0.15
+FACTOR_MEANING = {"growth_runway": "how long and how fast it can keep growing", "durability": "how resilient demand is through cycles and change",
+                  "moat": "what stops rivals from taking the profits", "margins_fcf": "profitability and cash conversion",
+                  "economic_spread": "return on capital vs its cost", "dependencies": "reliance on few customers, suppliers or regulators",
+                  "capital_allocation": "how management uses the cash (deals, buybacks, reinvestment)",
+                  "governance": "alignment, disclosure and control of the people in charge", "balance_sheet": "debt, liquidity and claims ahead of shareholders"}
 
 CSS = """.dcf td,.dcf th{padding:3px 6px;white-space:nowrap}.dcf td:first-child{position:sticky;left:0;background:var(--panel)}td.chg{background:rgba(192,132,252,.18)!important;color:var(--cio)}
 tr.sel td{background:var(--panel2)}
@@ -292,6 +297,8 @@ header.top{padding-top:calc(10px + env(safe-area-inset-top))}
 }
 
 """
+from .ui_verdict import CSS as _VCSS, TIP_JS as _TIPJS  # noqa: E402  reader-first views (2026-12-21)
+CSS += _VCSS
 
 JS = """
 /* onReady (2026-12-17): run once the page is ready. Behind the password (StatiCrypt) the decrypted page is written in with
@@ -459,7 +466,12 @@ function hShowParsed(d){const el=document.getElementById('hPrev');el.style.displ
  el.innerHTML='<b>Read '+d.edits.length+' positions</b>'+(d.cash!=null?' · cash '+(d.cash*100).toFixed(1)+'%':'')+
   (d.unmatched&&d.unmatched.length?'<div class="flag w">Not recognised (fix the text and read again, or add in tab 1): '+esc2(d.unmatched.join(' · '))+'</div>':'')+
   '<table class="small" style="margin-top:6px">'+d.edits.map(e=>'<tr><td>'+esc2(e.ticker)+'</td><td class="n">'+(e.weight*100).toFixed(1)+'%</td></tr>').join('')+'</table>'+
-  '<div style="margin-top:8px"><button onclick="hPreview()">Preview changes vs current holdings</button></div>'}
+  '<div style="margin-top:8px"><button onclick="hWeights()" title="same names, nothing traded: save these exact weights as the new snapshot; no trades logged">Save as weights only (no trades)</button> '+
+  '<button onclick="hPreview()">Preview as trades (full import)</button></div>'}
+async function hWeights(){if(!HIMPORT){alert('read a list or screenshot first');return}
+ const d=await hPost('/api/holdings/weights',{edits:HIMPORT.edits,cash:HIMPORT.cash});const el=document.getElementById('hPrev');el.style.display='block';
+ el.innerHTML=d.ok?'<div class="flag g">'+d.n+' weights saved (snapshot '+esc2(d.as_of)+', no trades logged). Drift, performance and stress update in the background; reload in ~30 s.</div>'
+  :'<div class="flag b">Not saved: '+esc2(d.error||'error')+'</div>'}
 async function hUpload(){const f=document.getElementById('hFile').files[0];if(!f){alert('choose an image');return}if(!TOK)await ping();
  document.getElementById('hUpMsg').textContent='reading…';HMODE='img';
  const r=await fetch('/api/holdings/upload',{method:'POST',headers:{'Content-Type':f.type||'image/png','X-Expanse-Token':TOK},body:f});const d=await r.json();
@@ -589,6 +601,7 @@ return t.replace('{REFRESH}',refreshCmd(T)).replace('{T1}',T.split(/\\s+/)[0]||'
 function renderTpl(){document.querySelectorAll('.tpl').forEach(c=>c.innerText=fill(c.dataset.t))}
 function filt(inp,tid){const q=inp.value.toLowerCase();document.querySelectorAll('#'+tid+' tbody tr').forEach(r=>r.style.display=r.innerText.toLowerCase().includes(q)?'':'none')}
 """
+JS += _TIPJS
 
 NAV_GROUPS = [
     ("Portfolio", [("index.html", "Dashboard", "▦"), ("speculative.html", "Speculative", "◈"), ("holdings.html", "Edit holdings", "✎"),
@@ -613,14 +626,15 @@ READER_GROUPS = [
 NAV_MORE: list = []
 # phone bottom tab bar (≤760px; replaces the ☰ button). The last tab opens the full menu (every page, Log out).
 TABS_PRIVATE = [("index.html", "Home", "▦"), ("speculative.html", "Specul.", "◈"), ("watchlist.html", "Watch", "◎"), ("monitors.html", "Monitors", "◉")]
-TABS_READER = [("index.html", "Home", "▦"), ("speculative.html", "Specul.", "◈"), ("models.html", "Models", "∑"), ("quality.html", "Quality", "★")]
+TABS_READER = [("index.html", "Home", "▦"), ("speculative.html", "Specul.", "◈"), ("watchlist.html", "Watch", "◎"), ("models.html", "Models", "∑"),
+               ("quality.html", "Quality", "★")]       # You 2026-12-21: Watch added, Models and Quality kept (6 tabs incl. Menu)
 
 
 def _tabbar(pre: str, active: str) -> str:
     a = [f"<a href='{pre}{h}' class='{'on' if h == active else ''}'><i>{ic}</i><span>{n}</span></a>"
          for h, n, ic in (TABS_READER if READER else TABS_PRIVATE)]
     a.append("<a href='#' onclick=\"document.documentElement.classList.toggle('sideopen');return false\"><i>☰</i><span>Menu</span></a>")
-    return f"<nav class='tabbar'>{''.join(a)}</nav>"
+    return f"<nav class='tabbar{' six' if len(a) > 5 else ''}'>{''.join(a)}</nav>"
 
 
 # ------------------------------------------------------------------ helpers
@@ -1352,7 +1366,7 @@ def build_holdings_editor(D: dict) -> str:
 <div class='nosrv card'>Editing needs the dashboard server (it is normally always on: <code>uv run expanse ui --install-service</code>). Terminal: <code>uv run expanse holdings set EXMP=6.5% …</code>, <code>add</code>, <code>remove</code>, <code>import file.png|txt</code>.</div>
 <div class='srvonly'>
 <div class='tabwrap'><div class='tabs'><button class='on' data-t='h-edit' onclick="tab('h-edit',this)">1 · Edit positions</button>
-<button data-t='h-paste' onclick="tab('h-paste',this)">2 · Paste a list</button><button data-t='h-img' onclick="tab('h-img',this)">3 · Upload a screenshot</button></div>
+<button data-t='h-paste' onclick="tab('h-paste',this)">2 · Paste a list (weights or trades)</button><button data-t='h-img' onclick="tab('h-img',this)">3 · Upload a screenshot</button></div>
 <div class='tab on' id='h-edit'>
  <p class='help'>Change the weight (your actual % today), remove a name, or add one. 'Today (drifted)' is what prices alone did to your last snapshot.</p>
  <table id='htab'><thead><tr><th>Name</th><th>Sleeve</th><th class='n'>Snapshot</th><th class='n'>Today (drifted)</th><th class='n'>New weight</th><th class='n'>Trade price · avg cost <span class='mut'>(optional)</span></th><th></th></tr></thead><tbody>{rows}</tbody></table>
@@ -1371,7 +1385,8 @@ def build_holdings_editor(D: dict) -> str:
   · <label><input type='checkbox' id='hNorm' checked> scale to 100%</label></div>
 </div>
 <div class='tab' id='h-paste'>
- <p class='help'>One position per line, name or ticker plus weight: <code>__EX_P1__</code>, <code>__EX_P2__</code>, <code>cash 2%</code>. The list is the <b>whole portfolio</b>: names you don't list move to the watchlist.</p>
+ <p class='help'>One position per line, name or ticker plus weight: <code>__EX_P1__</code>, <code>__EX_P2__</code>, <code>cash 2%</code>. Or paste your broker's table (ticker + weight columns; other columns are ignored). The list is the <b>whole portfolio</b>.
+ Then choose: <b>weights only</b> (nothing traded: exact weights, no trades logged; refused if the names differ) or <b>as trades</b> (names you don't list move to the watchlist).</p>
  <textarea id='hText' rows='14' style='width:100%;max-width:640px;background:var(--panel2);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px'></textarea>
  <div><button onclick='hParse()'>Read list</button></div>
 </div>
@@ -1550,6 +1565,10 @@ def build_guide(D: dict) -> str:
         ("You traded (bought, sold, trimmed, added)", "Portfolio → <b>✎ Edit holdings</b> (or More → Edit holdings): change the weights, remove or add a name, "
          "or paste a list / upload a broker screenshot of the whole portfolio. You always see a preview first. Saving keeps a dated copy and a journal line; "
          "removed names move to the watchlist with their research."),
+        ("Update weights, nothing traded (exact)", "Copy the weights from your broker (list or table), then in a terminal <code>uv run expanse weights</code> "
+         "(reads the clipboard; or pass a screenshot / file). Or Edit holdings → Paste / Screenshot → <b>Save as weights only</b>. Same names as your "
+         "holdings: exact weights saved, no trades logged, drift / performance / stress updated. Different names or a total more than 1% from 100%: "
+         "nothing is saved and it tells you why (a different list is a trade: use the full import)."),
         ("Why weights move without trades", "Between your snapshots, weights drift with prices (a name that rose 10% has a bigger weight). "
          "Refresh prices &amp; models and Update performance recompute this; the holdings table shows the change vs your snapshot. "
          "Performance links the periods between your snapshots, so trades don't distort it."),
@@ -1828,19 +1847,34 @@ def unresearched_table(rows: list[dict]) -> str:
 
 
 def build_watchlist(D: dict) -> str:
+    """Reader-first watchlist (2026-12-21): decision cards grouped by status (answer first: action, ONE decision number,
+    price vs buy-below, why / why not, next gate), then the names without research, then the old model table (private)."""
+    from .ui_verdict import watchlist_cards, recent_decisions, tip
     _, res, new = split_rows(D["rows"])
-    body = [f"<h1>Watchlist <span class='mut small'>{len(res)} researched · {len(new)} not yet researched</span></h1>",
-            help_text("<b>Researched</b> names have a model and appear with returns and the triage score. <b>Not yet researched</b> names are tracked "
-                      "for price and news only, until you request a DD."),
-            section("Researched: models", len(res), rank_table(res, "wl", False)
-                    + ("" if READER else "<details class='adv'><summary>Why each is on the list</summary><table><tbody>" + "".join(
-                        f"<tr><td><b>{esc(r['ticker'])}</b></td><td class='small'>{esc(r.get('reason'))}</td></tr>" for r in res) + "</tbody></table></details>")),
-            "" if READER else section("Researched: triage (worth a DD refresh / an add?)", len(res), triage_block()),
-            "" if READER else section("Not yet researched", len(new), unresearched_table(new), open_=False,
-                                      note="price and news only; no model")]
-    if READER:
-        body[0] = f"<h1>Watchlist <span class='mut small'>{len(res)} researched names</span></h1>"
-        body[1] = help_text("Names with a full model, not held. Names still waiting for research are not shown here.")
+    body = [f"<h1>Watchlist <span class='mut small'>{len(res)} researched"
+            + ("" if READER else f" · {len(new)} not yet researched") + "</span></h1>",
+            help_text(f"One card per researched name, grouped by what to do. The big number is the {tip('decision number')} "
+                      f"(the {tip('CIO view')} where it has proposals, otherwise {tip('your model')}; speculative names use the "
+                      f"{tip('scenario model')}). The bar shows today's price against the {tip('buy below')} price (green zone). "
+                      "Open a card for the full Summary, valuation and research."),
+            watchlist_cards(res)]
+    if not READER:
+        body.append(recent_decisions({r["ticker"] for r in res}))
+        body.append(section("Not yet researched", len(new), unresearched_table(new), open_=False, note="price and news only; no model"))
+        body.append(section("Model details (all three views)", len(res), rank_table(res, "wl", False)
+                            + "<details class='adv'><summary>Why each is on the list</summary><table><tbody>" + "".join(
+                                f"<tr><td><b>{esc(r['ticker'])}</b></td><td class='small'>{esc(r.get('reason'))}</td></tr>" for r in res) + "</tbody></table></details>",
+                            open_=False, note="the wide table: your model, CIO view and engine side by side"))
+        body.append(section("Triage (worth a DD refresh / an add?)", len(res), triage_block(), open_=False))
+    else:
+        body.append(section("Model details (all three views)", len(res), rank_table(res, "wl", False), open_=False,
+                            note="your model, CIO view and engine side by side"))
+        if new:
+            body.append(section("Also on the list (no research yet)", len(new),
+                                "<div class='tw'><table class='sort small'><thead><tr><th>Ticker</th><th>Name</th><th>Sector</th><th>Country</th></tr></thead><tbody>"
+                                + "".join(f"<tr><td><b>{esc(r['ticker'])}</b></td><td>{esc(r.get('name'))}</td><td>{esc(r.get('sector'))}</td><td>{esc(r.get('country'))}</td></tr>"
+                                          for r in sorted(new, key=lambda r: r['ticker'])) + "</tbody></table></div>", open_=False,
+                                note="tracked for price and news; no model yet"))
     return page("Watchlist", "".join(body), "watchlist.html")
 
 
@@ -2386,8 +2420,10 @@ def company_page(r: dict, out: Path) -> str:
     OT = _olatest(t) if opt else None
 
     # ---------------------------------------------------------------- Overview
+    from .ui_verdict import summary_tab as _summary_tab, research_tab as _research_tab
+    SUM = _summary_tab(r)          # reader-first Summary (verdict.yaml); None -> the old Overview stays first
     O = []
-    if TS["verdict"]:
+    if TS["verdict"] and not SUM:
         O.append(f"<div class='verdict'><div class='small mut'>Latest verdict{(' · ' + esc(TS['verdict_date'])) if TS['verdict_date'] else ''}</div>"
                  f"<div style='font-size:15px;margin-top:2px'>{md_inline(TS['verdict'])}</div></div>")
     if u or e:
@@ -2455,6 +2491,7 @@ def company_page(r: dict, out: Path) -> str:
                                + " <a href='../guide.html#glossary'>What these numbers mean</a>."))
     else:
         O.append("<div class='card'>No model yet. Use <b>Research jobs → Full due diligence</b> (Update menu).</div>")
+    O_NUM = len(O)                  # O[:O_NUM] = numbers (cards, chart, stats); the rest = story, news, proposals
     # business + moat
     biz = []
     if r.get("description"):
@@ -2528,10 +2565,32 @@ def company_page(r: dict, out: Path) -> str:
                  + "</tbody></table>"
                  + (f"<p class='small mut'>+{rest} smaller items (under 0.5pt each, or beyond the top 3): Valuation → All proposals and comparisons.</p>" if rest else "")
                  + "</div>")
-    tabs.append(("overview", "Overview", "".join(O)))
+    if SUM:
+        nums = "".join(O[:O_NUM])
+        rest_ = [x for x in O[O_NUM:] if "Latest news" in x or "CIO proposals" in x]
+        tabs.append(("summary", "Summary", SUM + (f"<details class='adv'><summary>Key numbers, price chart and statistics</summary>{nums}</details>" if nums else "")
+                     + "".join(rest_)))
+    else:
+        tabs.append(("overview", "Overview", "".join(O)))
 
     # ---------------------------------------------------------------- Valuation
     V = []
+    from .verdict import decision as _decision
+    _dc = _decision(t, u, e, r.get("sleeve"))
+    if _dc.get("view"):
+        _vt = {"playbook": "The scenario model decides for this speculative name; the DCF below is reference only.",
+               "cio": ("The CIO view is the decision number on the Summary and watchlist: your model with the proposed changes applied, because "
+                       "the evidence says some of your inputs need updating. " if SUM else "The CIO view is your model with the proposed changes "
+                       "applied (the evidence says some inputs need updating). ") + "Your own model still drives the forced ranking until you adopt a proposal.",
+               "unified": "Your model decides (no CIO proposals on this name)." if _dc.get("label") == "your model" else
+                          "The Expanse-built model in your structure decides (you have no sheet tab for this name).",
+               "engine": "Only the Expanse engine exists for this name."}[_dc["view"]]
+        _big = (f"{_dc['multiple']:.2f}x expected multiple" if _dc.get("multiple") is not None else
+                (f"{pc(_dc.get('ret5'))} a year over 5 years" if _dc.get("ret5") is not None else ""))
+        V.append(f"<div class='verdict'><div class='small mut'>Which number decides</div><div style='font-size:15px;margin-top:2px'><b>{esc(_dc.get('label'))}: {_big}</b>"
+                 + ((f" · price for 1.0x {nm(_dc.get('buy_below'), 2)} {esc(_dc.get('ccy') or '')}" if _dc.get("multiple") is not None else
+                     f" · buy below {nm(_dc.get('buy_below'), 2)} {esc(_dc.get('ccy') or '')}") if _dc.get("buy_below") else "") + f"</div><div class='small'>{_vt}</div></div>")
+    _V_SPEC_DCF = None
     if opt:
         ot = outcomes_tab(t)
         V.append("<h2>Scenario model (decision model)</h2>" + help_text("Five ways the next ten years could go, valued in 2036, each with its own revenue, margin, exit multiple, dilution and "
@@ -2542,9 +2601,10 @@ def company_page(r: dict, out: Path) -> str:
         cio = u.get("cio_view") or (u.get("three_way") or {}).get("cio_view") or {}
         eng = (u.get("three_way") or {}).get("expanse_engine") or {}
         if opt:
-            V.append("<h2 style='margin-top:26px'>DCF (reference only for this sleeve)</h2>")
+            _V_SPEC_DCF = sum(1 for _ in V)
         _tv_d = _live_view(t, 'user')
-        V.append("<h3>Three views of the same company</h3>" + help_text("Your model decides; the CIO view is your model with the CIO's proposals applied (read-only); the engine is an independent cross-check with a different structure."))
+        V.append("<h3>Three views of the same company</h3>" + help_text("Your model = your sheet rolled to today's facts. CIO view = your model with the CIO's proposals applied (read-only). "
+                                                                        "Engine = an independent cross-check with a different structure. The box above says which one decides."))
         V.append("<div class='tw'><table><thead><tr><th>View</th><th class='n'>5y return / yr</th><th class='n'>Long-run</th><th class='n'>Value / share</th><th class='n'>vs price</th><th>What it is</th></tr></thead><tbody>"
                  f"<tr data-live data-t='{esc(t)}' data-run='{(_tv_d.get('price') or 0)}' data-val='{w['value_today']}' data-vec='{esc(json.dumps(_tv_d.get('vectors') or {}))}'><td><b>Your model</b></td><td class='n' data-k='c5'>{pc(w['cagr_5y_eur'])}</td><td class='n'>{pc(u.get('irr_long_run_eur'))}</td><td class='n'>{nm(w['value_today'], 2)}</td><td class='n' data-k='up'>{pc(w['upside_to_value'], 0, True)}</td>"
                  "<td class='small mut'>your sheet + today's facts</td></tr>"
@@ -2618,14 +2678,22 @@ def company_page(r: dict, out: Path) -> str:
     if dt_:
         # one Valuation tab: summary first, then the year-by-year DCF model (no separate DCF tab)
         V.append("<h2 id='dcf' style='margin-top:22px'>DCF model (year by year)</h2>" + dt_)
+    if _V_SPEC_DCF is not None:
+        _vs = V
+        V = _vs[:_V_SPEC_DCF] + ["<details class='adv'><summary>DCF cross-check (reference only for a speculative name): three views, scenarios, year-by-year model</summary>"
+                               + "".join(_vs[_V_SPEC_DCF:]) + "</details>"]
     tabs.append(("valuation", "Valuation", "".join(V) or "<div class='card'>No model run yet.</div>"))
 
     # ---------------------------------------------------------------- Quality
     if q:
+        _sc = sorted(((f, (q['factors'].get(f) or {}).get('score')) for f in FACTORS if (q['factors'].get(f) or {}).get('score') is not None), key=lambda x: x[1])
+        _weak = ", ".join(f"{FACTOR_LABEL[f]} {sc}" for f, sc in _sc[:2])
+        _strong = ", ".join(f"{FACTOR_LABEL[f]} {sc}" for f, sc in _sc[::-1][:2])
         Q = [f"<p class='lead'><b>Quality {nm(v['q'], 0)}/100</b> · moat trend <b>{esc(q.get('moat_trend'))}</b></p>",
+             (f"<p class='small'><b class='g'>Strongest:</b> {esc(_strong)} · <b class='b'>Weakest:</b> {esc(_weak)}</p>" if _sc else ""),
              help_text("Nine factors scored 1–5 with evidence; the score maps 3.5 → 70, 4.0 → 80, 4.5 → 90. Click a factor for its evidence and why it is not scored higher or lower.")]
         Q.append("<div class='card'>" + "".join(
-            f"<div class='qbar'><span>{FACTOR_LABEL[f]}</span><div class='bar'><i style='width:{((q['factors'].get(f) or {}).get('score') or 0) / 5 * 100:.0f}%;"
+            f"<div class='qbar' title='{esc(FACTOR_MEANING.get(f, ''))}'><span>{FACTOR_LABEL[f]}<div class='small mut' style='font-size:11px;line-height:1.2'>{esc(FACTOR_MEANING.get(f, ''))}</div></span><div class='bar'><i style='width:{((q['factors'].get(f) or {}).get('score') or 0) / 5 * 100:.0f}%;"
             f"background:{'var(--good)' if ((q['factors'].get(f) or {}).get('score') or 0) >= 4 else 'var(--warn)' if ((q['factors'].get(f) or {}).get('score') or 0) >= 3 else 'var(--bad)'}'></i></div>"
             f"<b class='n'>{esc((q['factors'].get(f) or {}).get('score'))}</b></div>" for f in FACTORS) + "</div>")
         for f in FACTORS:
@@ -2639,6 +2707,14 @@ def company_page(r: dict, out: Path) -> str:
     TM = []
     if mr:
         from .monitor_spec import STATUS_CLS
+        _mr_act = [m for m in mr if m["status"] != "not_measured"]
+        _mr_wait = sorted([m for m in mr if m["status"] == "not_measured"], key=lambda m: str(m.get("visible_by") or "9999"))
+        if _mr_wait:
+            TM.append("<h2>Waiting for the first reading</h2>" + help_text("Tests written in advance with no reading yet; the next results fill them. Sorted by the date they become visible.")
+                      + "<ul class='tests'>" + "".join(f"<li><b>{esc(m['name'])}</b> — breaks if {esc(m['breaks'])}; supports if {esc(m['supports'])}"
+                                                      f" <span class='due'>· visible by {esc(m['visible_by'] or '—')}</span></li>" for m in _mr_wait) + "</ul>")
+        mr = _mr_act
+    if mr:
         TM.append("<h2>Thesis-break tests</h2>" + help_text("Break signal = the test is due and failed (confirm at the earnings review). Watch = early warning. "
                   "Not comparable = the reading is a different period than the test. <a href='../monitors.html'>How statuses work</a>.")
                   + "<table class='sort'><thead><tr><th>Status</th><th>Test</th><th>Breaks if</th><th>Supports if</th><th class='n'>Latest</th><th>Period</th><th>Due</th><th>Why</th></tr></thead><tbody>"
@@ -2659,13 +2735,16 @@ def company_page(r: dict, out: Path) -> str:
 
     # ---------------------------------------------------------------- Research (one tab, sub-sections)
     R = []
-    for fn, label, expl in (("research.md", "Analyst research", "Business model, latest results, market size, growth drivers, management, risks."),
+    _RT = _research_tab(cd)
+    for fn, label, expl in (() if _RT else (("research.md", "Analyst research", "Business model, latest results, market size, growth drivers, management, risks."),
                             ("bullcase.md", "Bull case", "The strongest evidence-based case for the stock, and an audit of the model for excess conservatism."),
-                            ("redteam.md", "Red team (bear case)", "The strongest evidence-based case against, and an audit of the model for optimism.")):
+                            ("redteam.md", "Red team (bear case)", "The strongest evidence-based case against, and an audit of the model for optimism."))):
         p = cd / fn
         if p.exists():
             R.append(f"<details class='adv'{' open' if fn == 'research.md' else ''}><summary>{label} <span class='small mut'>— {expl}</span></summary><div class='md'>{md_to_html(_research_text(p.read_text()))}</div></details>")
-    rul = sorted(cd.glob("rulings_*.md"))
+    if _RT:
+        R.append(_RT)
+    rul = [] if _RT else sorted(cd.glob("rulings_*.md"))
     if rul:
         R.append("<details class='adv'><summary>Rulings <span class='small mut'>— how disagreements between red team, bull case and model were settled</span></summary>"
                  + "".join(f"<div class='md'>{md_to_html(_research_text(p.read_text()))}</div>" for p in rul[::-1]) + "</details>")
@@ -2704,7 +2783,7 @@ def company_page(r: dict, out: Path) -> str:
               else f"<div class='small mut'>{esc(pdate)}</div>")
            + "</div></div>"
            f"<div class='chips small' style='margin:8px 0 2px'><span class='pill {esc(r.get('sleeve'))}'>{esc(r.get('sleeve'))}</span>"
-           f"{'<span class=pill>' + pc(r.get('weight')) + ' of portfolio</span>' if r['held'] else '<span class=pill>watchlist</span>'}"
+           f"{'<span class=pill>' + pc(r.get('weight')) + ' of portfolio</span>' if r['held'] else ('' if r.get('sleeve') == 'watchlist' else '<span class=pill>watchlist</span>')}"
            f"<span class='pill'>Q {nm(v.get('q'), 0)}</span><span class='pill {esc(v.get('conf'))}'>confidence {esc(v.get('conf') or '—')}</span>"
            + (f"<span class='pill' title='{esc('; '.join(sg.get('reasons', [])))}'>rule suggests {esc(sg.get('suggested'))}</span>" if sg.get("mismatch") else "")
            + (f"<span class='pill'>near core</span>" if sg.get("near_core") and r.get("sleeve") == "satellite" else "")

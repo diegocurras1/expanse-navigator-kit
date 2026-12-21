@@ -12,6 +12,7 @@ For each ticker, **one at a time**:
 3. One combined check (`red-team` subagent, ≤ 30 steps, asked to cover both the bear and the bull side): does a new fact hit a monitor
    threshold, or make a `contrast` item stale? Proposals are measured in one `ustress` call and written as `proposed: true`.
 4. Dated line in `thesis.md`: change log (new facts / price / corrections / changed / unchanged), 5y, verdict.
+   **Verdict card (2026-12-21):** write or update `companies/T/verdict.yaml` (`uv run expanse verdict T --draft` for a draft): status, a one-line action, ≤3 lines on the business, ≤3 why-own / ≤3 why-not-yet lines, what the price implies, the next gate (event + date). Plain words for any reader; sizing or funding only in `private_note` (never shown in the Navigator). The decision number is not typed: the dashboard reads it from the runs. `uv run expanse verdict T` must show no `!` lines.
 
 Then `uv run expanse rank`. Reply with one table (ticker · value · 5y · change and why · action) and the open items.
 Add new open items to `portfolio/state.md`. Finish with `/wrapup`.

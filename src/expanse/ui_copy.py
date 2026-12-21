@@ -35,7 +35,7 @@ ACTIONS = {
         "cli": "uv run expanse calendar --force"},
     "stress": {
         "label": "Recompute stress", "where": "Stress", "time": "≈5 s",
-        "does": "Reruns five portfolio scenarios in memory (AI capex pause, USD −10%, recession + de-rating, LatAm shock, rates +1 pt).",
+        "does": "Reruns six portfolio scenarios in memory (AI capex pause, USD −10%, recession + de-rating, LatAm shock, rates +1 pt, AI disruption).",
         "writes": "portfolio/stress.json only. Models are not changed.", "when": "After model changes or a price refresh (Refresh prices & models already does it).",
         "cli": "uv run expanse pstress"},
     "outcomes_all": {

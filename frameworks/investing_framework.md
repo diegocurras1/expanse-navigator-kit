@@ -339,6 +339,14 @@ and chained across them, so trades don't distort it.
 - **Rebalancing:** **no calendar rebalance.** Money moves only at earnings and quarterly reviews, through the next-euro
   and funding-order rules. A sizing alert prompts a review, never an automatic trim, and speculative is never trimmed on valuation.
 
+**How a decision is shown (2026-12-21).** Every researched name carries a short verdict (`companies/<T>/verdict.yaml`): a status
+(buy zone, waiting on a gate, good business at the wrong price, speculative, pass, broken; held names hold / add / trim), one action
+line, the business in three lines, three reasons to own it and three reasons not yet, what the price implies and the next dated gate.
+The watchlist and the company Summary tab show it with ONE decision number: the CIO view where it has proposals, otherwise your
+model (or the Expanse-built model), and for speculative names the scenario model's expected multiple. The buy-below price comes from
+the same view. Your own model still drives the forced ranking until you adopt a proposal. Held names without a verdict keep the
+older Overview until the next /refresh or /earnings writes one.
+
 ## 8. Research process and evidence standards
 *Source: `AGENTS.md`, `.opencode/command/dd.md`, `frameworks/analysis_template.md`.*
 

@@ -100,6 +100,7 @@ Decision model = **unified DCF in your structure** (`frameworks/dcf.md` §0). Fi
 2. `uv run expanse rank` and `uv run expanse portfolio`.
 3. `uv run expanse report T1 T2 ... --title "..."`. This writes the generated report in `portfolio/reviews/`. Fill in the ✍️ sections: verdict, debate, fit.
 4. Add a dated entry to each `thesis.md`. Then `uv run expanse journal T --action "<Hold / Add below X / ...>"` and fill in the ✍️ line.
+   **Verdict card (2026-12-21):** write or update `companies/T/verdict.yaml` (`uv run expanse verdict T --draft` for a draft): status, a one-line action, ≤3 lines on the business, ≤3 why-own / ≤3 why-not-yet lines, what the price implies, the next gate (event + date). Plain words for any reader; sizing or funding only in `private_note` (never shown in the Navigator). The decision number is not typed: the dashboard reads it from the runs. `uv run expanse verdict T` must show no `!` lines.
 5. `uv run expanse ui` (the dashboard rebuilds automatically after engine commands). Commit.
 
 ## 6. Reply to the user

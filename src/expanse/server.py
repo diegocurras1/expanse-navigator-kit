@@ -252,7 +252,7 @@ class H(SimpleHTTPRequestHandler):
             self._json({"error": "server updated: reloading, retry in a moment", "retry": True}, 503)
             threading.Thread(target=lambda: (time.sleep(0.3), _reload_if_stale()), daemon=True).start()
             return
-        if self.path not in ("/api/run", "/api/holdings/preview", "/api/holdings/save", "/api/holdings/upload", "/api/holdings/parsetext"):
+        if self.path not in ("/api/run", "/api/holdings/preview", "/api/holdings/save", "/api/holdings/upload", "/api/holdings/parsetext", "/api/holdings/weights"):
             return self._json({"error": "not found"}, 404)
         # same-origin only (no CSRF from other sites): host, origin, token and JSON content type
         origin = self.headers.get("Origin") or ""
@@ -301,7 +301,7 @@ def _holdings_api(op: str, a: dict) -> dict:
     from . import holdings_io as HI
     if op == "parsetext":
         txt = str(a.get("text") or "")[:20000]
-        edits, bad, cash = HI.parse_text(txt)
+        edits, bad, cash = HI.parse_any(txt)
         return {"edits": edits, "unmatched": bad, "cash": cash}
     edits = a.get("edits") or []
     for e in edits:
@@ -322,6 +322,12 @@ def _holdings_api(op: str, a: dict) -> dict:
                 e[f_] = float(e[f_])
         if e.get("sleeve") and e["sleeve"] not in ("core", "satellite", "speculative"):
             raise ValueError("sleeve must be core | satellite | speculative")
+    if op == "weights":
+        c_ = a.get("cash")
+        r = HI.weights_refresh(edits, cash=None if c_ in (None, "") else float(c_))
+        if r.get("ok"):
+            threading.Thread(target=_after_holdings_save, daemon=True).start()
+        return r
     cash = a.get("cash")
     as_of = a.get("as_of") or None
     if as_of and not re.fullmatch(r"20\d\d-\d\d-\d\d", as_of):

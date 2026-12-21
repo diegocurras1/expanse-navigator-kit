@@ -359,6 +359,50 @@ def _match(name: str, al: dict[str, str]) -> str | None:
 _CONFUSABLE = str.maketrans("АВСЕНІКМОРТХУаеорсухкіЅѕԁ", "ABCEHIKMOPTXYaeopcyxkiSsd")
 
 
+_TICK_H = ("ticker", "symbol", "name", "instrument", "position", "holding", "stock", "security", "asset")
+_W_H = ("weight", "%", "allocation", "share", "peso", "porcentaje")
+
+
+def parse_table(text: str) -> tuple[list[dict], list[str], float | None] | None:
+    """Broker tables (2026-12-21): a header row naming a ticker column and a weight column, cells split by '|' or tabs,
+    e.g. OCR 'Ticker | Country | Average Cost | Quantity | • Weight'. Takes only the ticker and weight cells, so other
+    columns (country, cost '1,300.00', quantity) are ignored. Returns None when no such header is found."""
+    lines = [ln.translate(_CONFUSABLE) for ln in text.splitlines()]
+    split = lambda s: [c.strip(" •·*-\u2022") for c in re.split(r"\s*\|\s*|\t", s.strip(" \r\n"))]  # noqa: E731
+    hdr_i, ti, wi = None, None, None
+    for i, ln in enumerate(lines):
+        if "|" not in ln and "\t" not in ln:
+            continue
+        cells = [c.lower() for c in split(ln)]
+        t_ = next((j for j, c in enumerate(cells) if any(c.startswith(h) for h in _TICK_H)), None)
+        w_ = next((j for j, c in enumerate(cells) if any(h in c for h in _W_H)), None)
+        if t_ is not None and w_ is not None and t_ != w_:
+            hdr_i, ti, wi = i, t_, w_
+            break
+    if hdr_i is None:
+        return None
+    rows = []
+    for ln in lines[hdr_i + 1:]:
+        if not ln.strip():
+            continue
+        cells = split(ln)
+        if len(cells) <= max(ti, wi):
+            continue
+        nm, w = cells[ti], cells[wi].replace("%", "").strip()
+        if not re.fullmatch(r"-?\d{1,3}(?:[.,]\d{1,4})?", w):
+            pc_ = [c for c in cells if c.endswith("%")]        # fall back to the last % cell
+            if not pc_:
+                continue
+            w = pc_[-1].rstrip("%").strip()
+        rows.append(f"{nm} {w}%")
+    return parse_text("\n".join(rows)) if rows else None
+
+
+def parse_any(text: str) -> tuple[list[dict], list[str], float | None]:
+    """Broker table if a header is found, else the free-text parser."""
+    return parse_table(text) or parse_text(text)
+
+
 def parse_text(text: str) -> tuple[list[dict], list[str], float | None]:
     """Lines like 'EXMP 6.2%', 'Alphabet 6,8', 'GOOGL: 0.068', 'cash 2%', and OCR'd legends with several
     'NAME: x%' items per line. Returns (edits, unmatched fragments, cash)."""
@@ -390,8 +434,8 @@ def parse_text(text: str) -> tuple[list[dict], list[str], float | None]:
         edits.append({"ticker": t, "weight": x})
     for line in text.translate(_CONFUSABLE).splitlines():
         s = line.strip()
-        if not s or s.startswith("#"):
-            continue
+        if not s or s.startswith("#") or re.fullmatch(r"\d{1,3}[.)]?", s):
+            continue                                  # blank, comment, or a bare row number from a copied table
         # several 'NAME: x%' / 'NAME x%' items on one line (OCR legends), split on '|' first
         items = re.findall(r"([A-Za-zÀ-ÿ][\w.&' \-]{0,40}?)\s*[:=]?\s*(-?\d{1,3}(?:[.,]\d{1,3})?)\s*%", s)
         if items:
@@ -429,6 +473,56 @@ def parse_image(path: Path) -> tuple[list[dict], list[str], float | None, str]:
         raise FileNotFoundError("tools/ocr missing: build it with `swiftc -O tools/ocr.swift -o tools/ocr`")
     r = subprocess.run([str(ocr), str(path)], capture_output=True, text=True, timeout=120)
     txt = r.stdout
+    tab = parse_table(txt)
+    if tab is not None:
+        return (*tab, txt)
     lines = [line.replace("|", "  ") for line in txt.splitlines()]
     e, bad, cash = parse_text("\n".join(lines))
     return e, bad, cash, txt
+
+
+# ------------------------------------------------------------------ weights-only refresh (no trades)
+
+def weights_refresh(edits: list[dict], cash: float | None = None, as_of: str | None = None, tol: float = 0.01) -> dict:
+    """Exact broker weights for the SAME names (2026-12-21): new snapshot, no trades logged. Refuses when the names differ
+    (that is a trade: use `holdings import`) or the total is off by more than `tol` (rescaled to 100% within it)."""
+    old = raw()
+    have = {p["ticker"] for p in old.get("positions") or []}
+    got = {e["ticker"] for e in edits}
+    new_n, missing = sorted(got - have), sorted(have - got)
+    tot = sum(float(e["weight"]) for e in edits) + float(cash or 0)
+    res = {"ok": False, "new": new_n, "missing": missing, "total": tot, "n": len(edits)}
+    if new_n or missing:
+        res["error"] = ("names differ from your holdings" + (f"; not held: {', '.join(new_n)}" if new_n else "")
+                        + (f"; not in the list: {', '.join(missing)}" if missing else "")
+                        + ". That is a trade: use `uv run expanse holdings import` (preview with --dry).")
+        return res
+    if abs(tot - 1) > tol:
+        res["error"] = f"weights + cash sum to {tot:.2%} (more than {tol:.0%} from 100%): check the list (or set cash)"
+        return res
+    h, _, _ = apply_edits(edits, as_of=as_of, cash=cash if cash is not None else float(old.get("cash") or 0), full=True)
+    h = normalise(h)
+    ch = diff(old, h)
+    moved = [c for c in ch if not c.startswith(("added ", "removed "))]
+    sp = write(h, "weights refreshed from broker, no trades", moved or ["no weight changes"], edits=None)
+    res.update(ok=True, snapshot=sp.name, changes=moved, as_of=str(h["as_of"]))
+    return res
+
+
+def after_change(quiet: bool = True) -> list[str]:
+    """After any holdings save: drift + performance, stress page (weights fixed at the new snapshot). Dashboard rebuild is
+    left to the caller (CLI rebuilds after `holdings` / `weights`)."""
+    out = []
+    try:
+        from .analytics import perf
+        perf(force=True)
+        out.append("performance + drift updated")
+    except Exception as e:  # noqa: BLE001
+        out.append(f"performance failed: {e}")
+    try:
+        from .extras import stress_all
+        stress_all()
+        out.append("stress page updated")
+    except Exception as e:  # noqa: BLE001
+        out.append(f"stress failed: {e}")
+    return out

@@ -327,7 +327,7 @@ def cmd_holdings(args):
         if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".heic"):
             edits, bad, cash, _ = H.parse_image(f)
         else:
-            edits, bad, cash = H.parse_text(f.read_text())
+            edits, bad, cash = H.parse_any(f.read_text())
         full = True
         if bad:
             print("UNMATCHED lines (fix and re-run):\n  " + "\n  ".join(bad))
@@ -346,6 +346,53 @@ def cmd_holdings(args):
         return
     sp = H.write(new, args.reason or f"expanse holdings {args.op}", ch, edits=edits, old=old)
     print(f"wrote portfolio/holdings.yaml + {sp.relative_to(root())}; journal and portfolio/trades.yaml updated")
+    print("  " + " · ".join(H.after_change()))
+
+
+def _read_weights_input(src: str | None) -> tuple[list, list, float | None, str]:
+    """src: None = macOS clipboard (text), '-' = stdin, a .png/.jpg/.heic = screenshot (OCR), else a text file."""
+    from . import holdings_io as H
+    if src and Path(src).expanduser().suffix.lower() in (".png", ".jpg", ".jpeg", ".heic"):
+        e, bad, cash, _ = H.parse_image(Path(src).expanduser())
+        return e, bad, cash, f"screenshot {Path(src).name}"
+    if src == "-":
+        txt, what = sys.stdin.read(), "pasted text"
+    elif src:
+        txt, what = Path(src).expanduser().read_text(), f"file {Path(src).name}"
+    else:
+        import subprocess
+        txt, what = subprocess.run(["pbpaste"], capture_output=True, text=True).stdout, "clipboard"
+    e, bad, cash = H.parse_any(txt)
+    return e, bad, cash, what
+
+
+def cmd_weights(args):
+    """Exact broker weights for the same names: snapshot, no trades. Refuses if names differ (= a trade)."""
+    from . import holdings_io as H
+    edits, bad, cash, what = _read_weights_input(args.source)
+    if not edits:
+        sys.exit(f"no weights found in the {what}. Copy a list like 'EXMP 6.12%' (one per line) or a broker table, or pass a screenshot.")
+    if bad:
+        print("ignored lines: " + "; ".join(bad[:6]))
+    if args.cash is not None:
+        cash = args.cash
+    if args.dry:
+        old = H.raw()
+        have = {p["ticker"] for p in old["positions"]}
+        got = {e["ticker"] for e in edits}
+        tot = sum(e["weight"] for e in edits) + float(cash or 0)
+        print(f"read {len(edits)} weights from the {what} (total {tot:.2%})"
+              + (f"; NOT HELD: {', '.join(sorted(got - have))}" if got - have else "")
+              + (f"; MISSING: {', '.join(sorted(have - got))}" if have - got else "") + " (dry run: nothing written)")
+        return
+    r = H.weights_refresh(edits, cash=cash, as_of=args.as_of)
+    if not r["ok"]:
+        sys.exit("NOT SAVED: " + r["error"])
+    big = [c for c in r["changes"] if "→" in c]
+    print(f"{r['n']} weights updated from the {what} (snapshot {r['as_of']}, total {r['total']:.2%} → 100%; no trades logged)")
+    if big:
+        print("  moved beyond the rescale: " + "; ".join(big[:8]) + (" …" if len(big) > 8 else ""))
+    print("  " + " · ".join(H.after_change()))
 
 
 def cmd_reader(args):
@@ -537,6 +584,15 @@ def cmd_check(args):
     print(f"check: {n_err} errors, {len(probs) - n_err} warnings")
     if n_err:
         sys.exit(1)
+
+
+def cmd_verdict(args):
+    from . import verdict as V
+    if args.draft:
+        print(V.draft(args.ticker.upper(), write=True, force=args.force))
+        print(f"wrote {V.path(args.ticker.upper())} — fill the TODO lines (plain words; sizing goes in private_note)")
+    else:
+        print(V.show(args.ticker.upper()))
 
 
 def cmd_screen(args):
@@ -875,6 +931,10 @@ def main(argv=None):
     s.add_argument("--dry", action="store_true"); s.add_argument("--price", type=float, help="trade price (one name)")
     s.add_argument("--avg", type=float, help="average purchase price (for sells / trims)"); s.add_argument("--ccy")
     s.add_argument("--trade-note"); s.set_defaults(fn=cmd_holdings)
+    s = sp.add_parser("weights", help="exact broker weights, no trades: expanse weights [screenshot|file|-] (default: clipboard)")
+    s.add_argument("source", nargs="?", help="screenshot (.png/.jpg), text file, '-' for stdin; omitted = clipboard")
+    s.add_argument("--cash", type=float); s.add_argument("--as-of"); s.add_argument("--dry", action="store_true")
+    s.set_defaults(fn=cmd_weights)
     s = sp.add_parser("reader", help="build the read-only Reader edition (premium readers); --password to encrypt, --publish to upload")
     s.add_argument("--password"); s.add_argument("--use-keychain", action="store_true"); s.add_argument("--publish", action="store_true")
     s.add_argument("--project", default="expanse-reader")
@@ -970,6 +1030,9 @@ def main(argv=None):
     s = sp.add_parser("ocr"); s.add_argument("image"); s.add_argument("ticker"); s.set_defaults(fn=cmd_ocr)
     s = sp.add_parser("buyzone"); s.add_argument("ticker"); s.set_defaults(fn=cmd_buyzone)
     s = sp.add_parser("monitors"); s.add_argument("ticker"); s.set_defaults(fn=cmd_monitors)
+    s = sp.add_parser("verdict", help="structured verdict (verdict.yaml) for the watchlist cards and the company Summary tab")
+    s.add_argument("ticker"); s.add_argument("--draft", action="store_true", help="write a draft from the latest runs + monitors")
+    s.add_argument("--force", action="store_true"); s.set_defaults(fn=cmd_verdict)
     s = sp.add_parser("report"); s.add_argument("tickers", nargs="+"); s.add_argument("--title", default="Due diligence")
     s.set_defaults(fn=cmd_report)
     s = sp.add_parser("journal"); s.add_argument("ticker"); s.add_argument("--action", required=True); s.set_defaults(fn=cmd_journal)
@@ -986,7 +1049,7 @@ def main(argv=None):
     s.add_argument("--thesis-break", action="store_true"); s.set_defaults(fn=cmd_switch)
     args = ap.parse_args(argv)
     args.fn(args)
-    if args.cmd in ("unified", "run", "rank", "report", "journal", "apply", "gsheet", "quality", "outcomes", "refresh", "calendar", "pstress", "holdings", "news", "corner") and not getattr(args, "dry", False) \
+    if args.cmd in ("unified", "run", "rank", "report", "journal", "apply", "gsheet", "quality", "outcomes", "refresh", "calendar", "pstress", "holdings", "weights", "news", "corner") and not getattr(args, "dry", False) \
             and not __import__("os").environ.get("EXPANSE_NO_UI"):
         from .ui import rebuild_quietly
         rebuild_quietly()
