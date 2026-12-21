@@ -20,7 +20,7 @@ Extensions (2026-12-14, all optional; a tree without them runs exactly as before
    margin_build: per outcome or segment, owner margin = (1 - sum(costs as % revenue)) x (1 - tax_rate) - reinvestment_pct
                  (ANT: compute cost share explicit). Stored next to the resulting margin in the run.
    options:      top-level add-ons independent of the four branches [{name, probability, value_y10: {outcome: equity}}]
-                 (EXMP: FIND). Branch payoff = core payoff + P(option) x option payoff; the run reports each branch with and
+                 (ACME: FIND). Branch payoff = core payoff + P(option) x option payoff; the run reports each branch with and
                  without the option, what the option alone is worth, and P(loss) / median over the joint states.
 
 The unified DCF and your sheet stay visible for these names as "reference, not decision".

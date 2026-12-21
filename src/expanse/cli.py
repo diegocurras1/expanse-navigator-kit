@@ -211,6 +211,20 @@ def cmd_sources(args):
     print(f"  research pack: {pack(args.ticker).relative_to(root())}  (agents: read this first)")
 
 
+def cmd_transcripts(args):
+    from .pack import pack
+    from .transcripts import gather
+    for t in args.tickers:
+        r = gather(t, n=args.n, web=not args.no_web)
+        print(f"{r['ticker']}: {len([c for c in r['calls'] if c.get('kind') != 'event'])}/{r['wanted']} calls"
+              + (f" + {len([c for c in r['calls'] if c.get('kind') == 'event'])} event" if any(c.get('kind') == 'event' for c in r['calls']) else ""))
+        for c in r["calls"]:
+            print(f"  {c['period']:12} {c['source']:5} {c['date']}  {c['text']}  ({c['lines']} lines, Q&A from L{c['qa_line']})")
+        for m in r["missing"] + r["errors"]:
+            print("  !", m)
+        pack(t, reflow=False)          # never re-line existing texts (file:line citations)
+
+
 def cmd_ui(args):
     if args.install_service or args.uninstall_service:
         from .server import install_service, uninstall_service
@@ -872,6 +886,9 @@ def main(argv=None):
     s = sp.add_parser("apply"); s.add_argument("ticker"); s.add_argument("--file"); s.add_argument("--no-run", action="store_true")
     s.set_defaults(fn=cmd_apply)
     s = sp.add_parser("sources"); s.add_argument("ticker"); s.add_argument("--no-sec", action="store_true"); s.set_defaults(fn=cmd_sources)
+    s = sp.add_parser("transcripts", help="latest earnings calls (notes folder first, then Motley Fool) -> sources/, manifest 'calls'")
+    s.add_argument("tickers", nargs="+"); s.add_argument("--n", type=int, default=4); s.add_argument("--no-web", action="store_true")
+    s.set_defaults(fn=cmd_transcripts)
     s = sp.add_parser("screenshot"); s.add_argument("ticker"); s.add_argument("images", nargs="*",
                    help="image paths; default = everything in companies/<T>/screenshots/")
     s.add_argument("--provider", default="fiscal", choices=["fiscal", "tikr", "koyfin", "stockanalysis"]); s.add_argument("--currency")

@@ -1,4 +1,4 @@
-"""Sum-of-the-parts model (2026-12-15, You: ACME two-part model = commerce as an operating business + Acme credit
+"""Sum-of-the-parts model (2026-12-15, You: EXMP two-part model = commerce as an operating business + Acme credit
 valued with the bank model's logic).
 
 unified.yaml:

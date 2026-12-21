@@ -1,6 +1,6 @@
 """Filing text cleanup and compact research packs (speed: agents read ~30–60 KB of indexed text instead of 1+ MB).
 
-    uv run expanse pack EXMP            # reflow sec_*.txt into lines, split into sections, write sources/pack.md
+    uv run expanse pack ACME            # reflow sec_*.txt into lines, split into sections, write sources/pack.md
 
 Why: EDGAR HTML stripped naively becomes ~6 giant lines per 10-K. Agents then cannot grep or read sections and fall
 back to reading whole files or scripting. `reflow` restores sentence/paragraph line breaks; `sections` cuts the 10-K /
@@ -109,6 +109,28 @@ def _topic_toc(path: Path, per_topic: int = 3) -> list[tuple[str, list[int]]]:
     return out
 
 
+CALL_TOPICS = [
+    ("guidance", r"\b(guidance|outlook|we expect|full[- ]year)\b"),
+    ("M&A", r"\b(acquisition|acquire|pipeline|deal flow|multiple|valuation)s?\b"),
+    ("pricing", r"\b(pricing|price increase|escalator)s?\b"),
+    ("margin", r"\bmargins?\b"),
+    ("capital return", r"\b(buyback|repurchase|dividend)s?\b"),
+    ("capex", r"\b(capex|capital expenditure|capacity)\b"),
+    ("competition", r"\b(competit(ion|or|ive)|share gain|market share)\b"),
+]
+
+
+def _call_hits(path: Path, n: int = 3) -> list[tuple[str, str]]:
+    lines = path.read_text(errors="ignore").splitlines()
+    out = []
+    for name, pat in CALL_TOPICS:
+        rx = re.compile(pat, re.I)
+        hs = [str(i + 1) for i, ln in enumerate(lines) if rx.search(ln)][:n]
+        if hs:
+            out.append((name, ", L".join(hs)))
+    return out
+
+
 def _notes(path: Path) -> list[tuple[str, int]]:
     out, seen = [], set()
     for i, ln in enumerate(path.read_text(errors="ignore").splitlines()):
@@ -134,10 +156,11 @@ def _grep(path: Path, pats: list[str], n: int = 3) -> list[str]:
     return out
 
 
-def pack(t: str) -> Path:
+def pack(t: str, reflow: bool = True) -> Path:
     cd = company_dir(t)
     src = cd / "sources"
-    reflow_dir(src)
+    if reflow:
+        reflow_dir(src)
     L = [f"# {cd.name} research pack (auto, `expanse pack`) — start here; read sections via file:line", ""]
     # key numbers
     fs = sorted(src.glob("fundamentals_*.json"))
@@ -185,6 +208,24 @@ def pack(t: str) -> Path:
     if others:
         L += ["## Other extracted docs (transcripts, releases, your notes = checklist only)", ""]
         L += [f"- {p.name} ({p.stat().st_size // 1000} KB, {sum(1 for _ in p.open(errors='ignore'))} lines)" for p in others]
+        L.append("")
+    # earnings calls (expanse transcripts): line ranges + topic pointers, so agents read slices, not whole calls
+    mp = src / "manifest.json"
+    calls = (json.loads(mp.read_text()).get("calls") or {}) if mp.exists() else {}
+    if calls.get("calls"):
+        L += ["## Calls (latest first; `expanse transcripts`) — analyst writes the call digest; others read the digest", ""]
+        for c in calls["calls"]:
+            p = src / c["text"]
+            if not p.exists():
+                continue
+            qa = c.get("qa_line")
+            L.append(f"- **{c['period']}** {c['date']} ({c['source']}): {c['text']} — remarks L1–{(qa or c['lines']) - 1}"
+                     + (f", Q&A L{qa}–{c['lines']}" if qa else ", Q&A not marked"))
+            hits = _call_hits(p)
+            if hits:
+                L.append("  " + " · ".join(f"{name} L{h}" for name, h in hits))
+        for m in calls.get("missing") or []:
+            L.append(f"- MISSING: {m}")
         L.append("")
     # topic map for every long document (the expensive part of research is finding the right pages)
     longdocs = [p for p in sorted(src.glob("*.txt")) if p.stat().st_size > 40_000]

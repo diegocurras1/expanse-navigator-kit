@@ -44,7 +44,10 @@ your job is to tell the user whether this quarter **changes anything**.
 ## Workflow
 1. Collect the quarter's materials:
    - your `your notes folder (settings.yaml: local_notes_dir)/<T> Qx YYYY/` folder (extract it with `uv run expanse extract`);
-   - the shareholder letter, transcript and 10-Q/6-K from investor relations;
+   - the shareholder letter and 10-Q/6-K from investor relations;
+   - the new call: `uv run expanse transcripts <T>` (notes folder first, then Motley Fool). Read only the NEW call, against the
+     `## Call digest` in `research.md`; then append a dated ≤ 150-word update to the digest (guidance change, capital
+     allocation, new KPIs, pushback) so the 4-quarter context stays current;
    - `uv run expanse edgar <T>` and `uv run expanse price <T>`.
 2. **Thesis check:** for every indicator in `companies/<T>/monitors.yaml`, record the latest
    value, the period and the source, and mark it **supports / neutral / breaks**. Update the

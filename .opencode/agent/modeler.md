@@ -118,6 +118,8 @@ your own model structures are the decision model (`frameworks/dcf.md` §0).
 - Keep Y5, Y10 and Y15 values internally consistent: growth fades in Phase 2 and becomes mature in Phase 3.
 
 ## Speed rules (all research agents, 2026-12-04)
+- **Earnings calls:** read the analyst's `## Call digest` in `research.md`, not the transcripts. Open a call only to
+  check one quoted line (`file:line` from the digest).
 - **Start from `companies/<T>/sources/pack.md`** (built by `expanse sources`/`expanse pack`): key numbers, your tab,
   filing section map (file:line), pointers. Read filing *sections* by line range; never read a whole 10-K.
 - **Budget:** ≤ 25 tool calls per company per phase. Stop when more reading would not change a number or a ruling.

@@ -144,7 +144,7 @@ def portfolio_metrics(h: dict) -> dict:
     for k, lab in labels.items():
         xs = [(x["w"], x[k]) for x in rows if isinstance(x[k], (int, float))]
         cov = sum(w for w, _ in xs)
-        # drop / trim artefacts: share-count jumps from unit conversions (e.g. EXMP Class A), pre-profit ratios
+        # drop / trim artefacts: share-count jumps from unit conversions (e.g. ACME Class A), pre-profit ratios
         if k == "shares3":
             xs = [(w, v) for w, v in xs if abs(v) <= 0.25]
             cov = sum(w for w, _ in xs)
@@ -319,7 +319,7 @@ def build(month: str | None = None, write: bool = True) -> dict:
         L.append(f"| {m['label']} | {val} | {m['coverage'] * 100:.0f}% |")
     L += ["", "*Weighted over names with filings data; coverage shows the share of the portfolio included. Some names report non-adjusted "
           "earnings (serial acquirers), heavy-capex names depress FCF margins, and share-count jumps above 25% a year (unit conversions, "
-          "e.g. EXMP Class A) are excluded.*", ""]
+          "e.g. ACME Class A) are excluded.*", ""]
     if perf:
         L += ["## 📈 Performance (approximate, EUR)", "", "| Window | Expanse Stocks | S&P 500 | Nasdaq-100 |", "|---|---|---|---|"]
         for k, w in perf["windows"].items():

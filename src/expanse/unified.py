@@ -1,8 +1,8 @@
 """Unified DCF: your model structures (standard / serial) with current facts, rolled forward, scenario-weighted,
 contrasted with the Expanse engine, and blended main/cross-check for serial acquirers.
 
-    uv run expanse unified-init ACME        # writes companies/ACME/unified.yaml (facts pre-filled, base year TODO)
-    uv run expanse unified ACME [--dry]     # runs -> companies/ACME/runs/<date>_unified/{results.json,report.md,model.xlsx}
+    uv run expanse unified-init EXMP        # writes companies/EXMP/unified.yaml (facts pre-filled, base year TODO)
+    uv run expanse unified EXMP [--dry]     # runs -> companies/EXMP/runs/<date>_unified/{results.json,report.md,model.xlsx}
 
 Inputs (companies/<T>/unified.yaml):
   facts           price, shares, debt, cash, other_claims, reporting->price FX  (latest filings / price snapshot)
@@ -304,7 +304,7 @@ def apply_overrides(d: dict, ovs: list[dict]) -> dict:
             # {from: year, ref_growth: {year: g}} (standard model): from that year, each case's net investment
             # (capex - D&A) = the capex path's net investment x (case growth / ref growth). ref_growth = the growth
             # the capex path was sized for (here your Base). Years before 'from' keep the path. Per case, so a
-            # slower case also needs less capex (2026-12-16, EXMP CIO view).
+            # slower case also needs less capex (2026-12-16, ACME CIO view).
             d["_capex_follow"] = val
         elif k.startswith("scale."):
             # scale.<tax|capex_pct|da_pct|nwc_pct> multiplies that standard-model path

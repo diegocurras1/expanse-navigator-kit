@@ -224,7 +224,7 @@ def engine_returns(t: str) -> dict | None:
     R = _j.loads(Path(runs[-1]).read_text())
     mk = R.get("market") or {}
     price = mk.get("price")
-    # engine values are in the reporting currency; convert to the price currency (e.g. MXN -> USD for EXMP)
+    # engine values are in the reporting currency; convert to the price currency (e.g. MXN -> USD for ACME)
     k = (price / mk["price_reporting_ccy"]) if price and mk.get("price_reporting_ccy") else 1.0
     rows = []
     for sc, lab in (("bear", "Conservative"), ("base", "Base"), ("bull", "Optimistic")):

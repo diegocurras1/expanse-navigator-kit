@@ -31,7 +31,7 @@ Anchors are relative to quality compounders, not perfection. Indicative ranges:
 | Elite decentralised serial acquirer, 20+ year record | ACME | 80–88 |
 | Proven niche-industrial compounder | Acme, Lifco, Acme | 75–85 |
 | Technology monopoly with cyclical end-markets | ACME, Acme | 75–85 |
-| Platform with an excellent moat but heavy reinvestment and EM risk | ACME | 68–78 |
+| Platform with an excellent moat but heavy reinvestment and EM risk | EXMP | 68–78 |
 
 A score far below these ranges must be explained factor by factor in `why_not_higher`.
 

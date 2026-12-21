@@ -24,6 +24,9 @@ ui/corner/
 /private_encrypted/
 .private_salt
 .staticrypt.json
+/portfolio/substack/screens/
+/portfolio/substack/private/
+research/cache/
 
 # personal data never committed by default (remove lines if you want them in your private repo)
 settings.local.yaml

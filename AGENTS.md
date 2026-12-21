@@ -45,19 +45,19 @@ fixed sleeve sizes. AI-hardware, Nordic and US exposure are **reported, not capp
 
 Key commands:
 ```
-uv run expanse gsheet ACME            # read your Google-Drive DCF tabs -> sheet_dcf.yaml (+ exact reproduction check)
-uv run expanse unified-init ACME      # create companies/ACME/unified.yaml (facts, roll-forward, contrast)
-uv run expanse unified ACME           # unified DCF -> companies/ACME/runs/<date>_unified/ (json, md, xlsx)
-uv run expanse ustress ACME "wacc.value=0.09"   # in-memory stress of the unified model
-uv run expanse validate ACME          # schema and framework checks
-uv run expanse run ACME               # full valuation -> companies/ACME/runs/<date>/ (json, md, xlsx)
-uv run expanse reverse ACME           # what the price implies
-uv run expanse quality ACME           # quality score and ranking score
-uv run expanse edgar ACME             # SEC XBRL fundamentals snapshot
-uv run expanse price ACME             # price, FX and market data snapshot
-uv run expanse extract <file> ACME    # PDF/DOCX -> text in companies/ACME/sources/
-uv run expanse import <file> ACME --provider tikr|koyfin|fiscal
-uv run expanse changelog ACME         # diff of the last two runs, sorted into the 5 categories
+uv run expanse gsheet EXMP            # read your Google-Drive DCF tabs -> sheet_dcf.yaml (+ exact reproduction check)
+uv run expanse unified-init EXMP      # create companies/EXMP/unified.yaml (facts, roll-forward, contrast)
+uv run expanse unified EXMP           # unified DCF -> companies/EXMP/runs/<date>_unified/ (json, md, xlsx)
+uv run expanse ustress EXMP "wacc.value=0.09"   # in-memory stress of the unified model
+uv run expanse validate EXMP          # schema and framework checks
+uv run expanse run EXMP               # full valuation -> companies/EXMP/runs/<date>/ (json, md, xlsx)
+uv run expanse reverse EXMP           # what the price implies
+uv run expanse quality EXMP           # quality score and ranking score
+uv run expanse edgar EXMP             # SEC XBRL fundamentals snapshot
+uv run expanse price EXMP             # price, FX and market data snapshot
+uv run expanse extract <file> EXMP    # PDF/DOCX -> text in companies/EXMP/sources/
+uv run expanse import <file> EXMP --provider tikr|koyfin|fiscal
+uv run expanse changelog EXMP         # diff of the last two runs, sorted into the 5 categories
 uv run expanse rank                   # forced rankings (core/satellite; speculative separately)
 uv run expanse portfolio              # exposures, guidance flags, deployment of cash
 uv run pytest                         # engine tests
@@ -101,7 +101,7 @@ uv run pytest                         # engine tests
   rebuilds the dashboard, republishes Navigator and exports to Muse.
 - **Subagents:** one company per call, with the step caps in the agent files. Engine changes are separate coding tasks,
   not done inside a research phase.
-- **Changing your model (2026-12-15):** his model changes only when he asks in a session ("apply X to ACME"). Then
+- **Changing your model (2026-12-15):** his model changes only when he asks in a session ("apply X to EXMP"). Then
   apply it at once as an `overrides:` entry (`reason: "accepted proposal: <name>"`, `ruling: "the user <date>: …"`), mark the
   contrast item `proposed: false, accepted: <date>`, rerun, report the measured effect and add a journal line. A rejection
   is `proposed: false, rejected: <date>`. There is no decision inbox. CIO proposals live in the CIO view (read-only).

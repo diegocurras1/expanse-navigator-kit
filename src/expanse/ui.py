@@ -1349,7 +1349,7 @@ def build_holdings_editor(D: dict) -> str:
 {help_text("Tell Expanse what you hold after a trade. Three ways: edit the table, paste a list, or upload a screenshot of your broker. "
            "Every change is shown as a preview first; saving writes portfolio/holdings.yaml, keeps a dated copy in portfolio/history/, adds a journal line, "
            "then recomputes drift, performance, stress and the pages. Weights you enter are your actual weights today (they become the new snapshot).")}
-<div class='nosrv card'>Editing needs the dashboard server (it is normally always on: <code>uv run expanse ui --install-service</code>). Terminal: <code>uv run expanse holdings set ACME=6.5% …</code>, <code>add</code>, <code>remove</code>, <code>import file.png|txt</code>.</div>
+<div class='nosrv card'>Editing needs the dashboard server (it is normally always on: <code>uv run expanse ui --install-service</code>). Terminal: <code>uv run expanse holdings set EXMP=6.5% …</code>, <code>add</code>, <code>remove</code>, <code>import file.png|txt</code>.</div>
 <div class='srvonly'>
 <div class='tabwrap'><div class='tabs'><button class='on' data-t='h-edit' onclick="tab('h-edit',this)">1 · Edit positions</button>
 <button data-t='h-paste' onclick="tab('h-paste',this)">2 · Paste a list</button><button data-t='h-img' onclick="tab('h-img',this)">3 · Upload a screenshot</button></div>
@@ -1908,7 +1908,7 @@ def build_decisions(D: dict) -> str:
     rows.sort(key=lambda x: -x[0])
     body = [f"<h1>CIO proposals <span class='small mut'>read-only · {sum(len(x[2]) for x in rows)} items on {len(rows)} names</span></h1>",
             help_text("What the CIO view changes in your model, each item measured alone (effect on your 5y return). Nothing here changes your "
-                      "model: ask for a change in a session (\"apply X to ACME\") and it is applied, measured and logged then. "
+                      "model: ask for a change in a session (\"apply X to EXMP\") and it is applied, measured and logged then. "
                       "Items under 0.5pt are not shown one by one; a name shows its 3 largest items.")]
     body.append("<div class='tw'><table class='sort'><thead><tr><th>Name</th><th class='n'>Your 5y</th><th class='n'>CIO 5y</th>"
                 "<th>Largest items (5y pts)</th></tr></thead><tbody>")

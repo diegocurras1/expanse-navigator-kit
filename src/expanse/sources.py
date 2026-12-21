@@ -1,7 +1,7 @@
 """Source cache: find your local material, extract it, fetch latest SEC filings, write a manifest.
 
-    uv run expanse sources ACME            # local scan + extraction + SEC filing list (+ download latest 10-K/10-Q/20-F/6-K/8-K text)
-    uv run expanse sources EXMP --no-sec
+    uv run expanse sources EXMP            # local scan + extraction + SEC filing list (+ download latest 10-K/10-Q/20-F/6-K/8-K text)
+    uv run expanse sources ACME --no-sec
 
 companies/<T>/sources/manifest.json lists every source with path, kind, date, extracted text path, stale flag.
 Images are listed as `needs_text` (agents cannot read them; macOS OCR is available via `expanse ocr`).

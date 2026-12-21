@@ -1,7 +1,7 @@
 """Portfolio analytics for the UI and CLI: exposures (sector / geography by revenue), fit assessment of a candidate,
 portfolio builds and comparison, concentration, and approximate performance.
 
-    uv run expanse fit EXMP [--weight 0.03] [--fund EXMP]    # how would adding EXMP change the portfolio?
+    uv run expanse fit EXMP [--weight 0.03] [--fund ACME]    # how would adding EXMP change the portfolio?
     uv run expanse builds                                    # compare portfolio/builds/*.yaml with the current portfolio
     uv run expanse perf                                      # approximate performance of current weights vs S&P 500 / NDX
 

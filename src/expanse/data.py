@@ -150,6 +150,8 @@ def price_snapshot(ticker: str, out_dir: Path, yf_symbol: str | None = None, fx_
     except Exception as e:  # noqa: BLE001
         info = {"error": str(e)}
     hist = t.history(period="5y", auto_adjust=False)
+    if len(hist):  # drop an empty trailing bar (e.g. Tokyo same-day row with NaN close)
+        hist = hist[hist["Close"].notna()]
     last = hist.iloc[-1] if len(hist) else None
     ccy = info.get("currency") or "USD"
     fx = None

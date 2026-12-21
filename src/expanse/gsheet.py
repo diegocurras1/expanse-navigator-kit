@@ -1,8 +1,8 @@
 """Read your Google-Drive DCF workbooks into normalised inputs (companies/<T>/sheet_dcf.yaml).
 
-    uv run expanse gsheet ACME ACME          # download (≈3 s), parse, write sheet_dcf.yaml, reproduction check
+    uv run expanse gsheet EXMP ACME          # download (≈3 s), parse, write sheet_dcf.yaml, reproduction check
     uv run expanse gsheet --all             # every tab; sheet_dcf.yaml for tabs with a company folder
-    uv run expanse gsheet ACME --file x.xlsx --book standard   # offline fallback
+    uv run expanse gsheet EXMP --file x.xlsx --book standard   # offline fallback
 
 Two layouts:
   standard  revenue growth (5 cases × 5-year periods) × operating margin (5 cases, linear to a target year),

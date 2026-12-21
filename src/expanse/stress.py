@@ -1,6 +1,6 @@
 """Stress-test assumptions without touching the saved file.
 
-    uv run expanse stress ACME "drivers.ebit_margin.y5=0.10" "scenarios.bear.probability=0.35,scenarios.base.probability=0.45"
+    uv run expanse stress EXMP "drivers.ebit_margin.y5=0.10" "scenarios.bear.probability=0.35,scenarios.base.probability=0.45"
 
 Each positional argument is one test case: comma-separated `dotted.path=value` edits applied to an in-memory
 copy. Every case is run on its own against the baseline, and all cases are then run together (cumulative).

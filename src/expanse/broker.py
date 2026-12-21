@@ -1,4 +1,4 @@
-"""Broker model (2026-12-10, You: "EXMP cannot be valued like GOOGL or ACME").
+"""Broker model (2026-12-10, You: "ACME cannot be valued like GOOGL or ACME").
 
 A broker's revenue is not "last year's revenue x growth". It is driven by the client franchise and by interest rates:
 
@@ -19,7 +19,7 @@ path), so the unified engine (scenarios 25/50/25, Monte Carlo, 5y / 10y / long-r
 
 Inputs: companies/<T>/broker.yaml. Overrides: broker.<param>=value or broker.cases.<Case>.<driver>={year: value}.
 
-2026-12-14 extensions (You: "EXMP can have its own characteristics"); all optional, old broker.yaml files run unchanged:
+2026-12-14 extensions (You: "ACME can have its own characteristics"); all optional, old broker.yaml files run unchanged:
   * split balances (params margin_loans_0 + credits_0 + nii_0): NII = margin loans x margin spread over the policy rate
     (rate-insensitive) + client credits x [unpaid share x rate + paid share x min(rate, client_cash_spread)] (the paid share
     earns the fixed 0.50% spread, the unpaid share earns the full rate: this is where the rate beta sits) + own capital

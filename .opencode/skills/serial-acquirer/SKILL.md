@@ -6,12 +6,12 @@ description: Use when modelling serial acquirers and Acme-type compounders (Acme
 # Serial acquirers (`serial_acquirer`, `heico_type`)
 
 ## Unified DCF first (decision model since 2026-12-02)
-your **serial-acquirer structure** (serial workbook, tabs ACME / TOI / LMN / LAGR / ACME):
+your **serial-acquirer structure** (serial workbook, tabs ACME / TOI / LMN / LAGR / EXMP):
 `NOPAT_t = NOPAT_{t−1} × (1 + RR_t × ROIC_t)`, `FCFF = NOPAT × (1 − RR)`, 40 years, WACC flat for 5 years then
 ×0.995/yr, Gordon terminal value. There is no separate organic-growth line (the user removed the double count on
 2026-12-02): organic growth is inside ROIC.
 - **Main vs cross-check (70/30):** ACME, TOI and LMN use the serial model as main and the standard model as cross-check.
-  LAGR, ACME, KARNEL, Acme, Acme and others use the standard model as main and the serial model as cross-check.
+  LAGR, EXMP, KARNEL, Acme, Acme and others use the standard model as main and the serial model as cross-check.
   Without a second tab, the cross-check is `source: expanse` (your structure with the Expanse operating forecast).
 - **Base fact:** 2026E EBITA = operating income + acquired-intangible amortisation (9M reported + Q4 estimate).
 - **Default guardrail (the user):** `other_claims` = minorities at market (Acme non-CSU 68.7%, Acme NCI 38.6% for ACME),

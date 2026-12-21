@@ -5,7 +5,9 @@ agent: cio
 
 Run an earnings review for **$1**, period **$2**.
 
-1. Run the `monitor` subagent on $1 for $2. It uses `your notes folder (settings.yaml: local_notes_dir)/$1 $2` (the folder name may use spaces, e.g. `ACME Q3 2026`), the investor-relations materials, and EDGAR and price data.
+0. `uv run expanse transcripts $1` (picks up the new call from notes folder or Motley Fool; the monitor reads only that one
+   against the `## Call digest`).
+1. Run the `monitor` subagent on $1 for $2. It uses `your notes folder (settings.yaml: local_notes_dir)/$1 $2` (the folder name may use spaces, e.g. `EXMP Q3 2026`), the investor-relations materials, and EDGAR and price data.
 2. If the monitor proposes changes to judgement-based assumptions, review them. Run the `modeler` subagent only for the ones you accept. For unified models, judgement inputs are your: propose changes to the user (or as `contrast:`), do not override them without a ruling.
 3. Re-rank: `uv run expanse rank`.
 4. Reply:

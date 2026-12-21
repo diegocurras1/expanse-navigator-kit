@@ -1,4 +1,4 @@
-"""Holding-company model in your 30-year structure (2026-12-14, You: BN and EXMP need a model of their own, not only
+"""Holding-company model in your 30-year structure (2026-12-14, You: BN and ACME need a model of their own, not only
 the market-NAV engine). Each holding company is built from its OWN segments, each with the economics of what it owns:
 
   kind: earnings   - a stake whose look-through owner earnings (attributable to the holdco) grow at the case growth path;

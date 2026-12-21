@@ -1,7 +1,7 @@
 """Normalised fundamentals: one schema for SEC XBRL (US GAAP / IFRS) and provider exports (TIKR, Koyfin, Fiscal.ai).
 
-    uv run expanse fundamentals ACME                       # SEC EDGAR companyfacts
-    uv run expanse fundamentals EXMP --export f.csv --provider tikr
+    uv run expanse fundamentals EXMP                       # SEC EDGAR companyfacts
+    uv run expanse fundamentals ACME --export f.csv --provider tikr
 
 Output: companies/<T>/sources/fundamentals_<date>.json
   {ticker, currency, units: "millions", source, retrieved,

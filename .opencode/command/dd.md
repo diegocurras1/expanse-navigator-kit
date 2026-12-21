@@ -30,6 +30,9 @@ Use `uv run expanse status <T...>` at any point to see which steps are done. Res
 For each ticker T:
 1. `uv run expanse new T --sleeve <core|satellite|speculative|watchlist> [--symbol <yfinance symbol>] [--name "..."]`. This registers T in `holdings.yaml` and checks the price feed.
 2. `uv run expanse sources T`. It extracts your local notes folder and deep-dive files, fetches the latest SEC filings, and writes `sources/manifest.json`.
+   Then `uv run expanse transcripts T`: the latest call + the 3 before it (notes folder first, then Motley Fool) and an
+   investor/capital-markets day of the last 24 months; `pack.md` gets a "Calls" section. Missing calls go into the data
+   requests at the START (the user drops them from Quartr into `your notes folder (settings.yaml: local_notes_dir)/T Qx YYYY/` with "transcript" or "CC" in the name).
 3. Fundamentals:
    - US and IFRS SEC filers: `uv run expanse fundamentals T`.
    - Not in SEC, or SEC data is stale: the user puts Fiscal.ai/TIKR screenshots in `companies/T/screenshots/`
@@ -43,7 +46,7 @@ For each ticker T:
   - the ticker, sleeve and weight;
   - `sources/manifest.json` and the `fundamentals_*.json` file. **Cite fundamentals fields. Never re-type them.**
   - the research focus for this business model and any the user context.
-  It writes `research.md` (≤ 2,500 words, ending with data requests), `quality.yaml` and **`facts.yaml`**
+  It writes `research.md` (≤ 2,500 words, ending with data requests; includes the ≤ 500-word `## Call digest`), `quality.yaml` and **`facts.yaml`**
   (verified facts that `expanse draft` uses automatically). It downloads documents with `uv run expanse fetch T <url>`.
 - `red-team` (one per ticker). Give it **only** the ticker and the file paths. It writes phase 1 (bear thesis, falsification table, bull rebuttal) to `redteam.md`.
 - `bull-advocate` (one per ticker), in parallel with the red team. Give it **only** the ticker and the file paths. It writes phase 1 (bull thesis, track-record test, bear rebuttal) to `bullcase.md`.

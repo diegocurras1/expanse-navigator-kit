@@ -271,7 +271,7 @@ SCENARIOS = {
     "rates_plus_1": {
         "label": "Rates +1 pt (valuation sensitivity)",
         "note": "All modelled core/satellite names: WACC +1 pt for the whole path. A sensitivity of today's DCF to the "
-                "discount rate, not a forecast; long-duration names move most. Banks and brokers (ACME, EXMP): cost of equity +1 pt "
+                "discount rate, not a forecast; long-duration names move most. Banks and brokers (ACME, ACME): cost of equity +1 pt "
                 "AND the policy rate +1 pt in their own drivers (credit yield, float income, funding cost, net interest income).",
         "who": lambda r: True, "ov": ["wacc.value=+0.01"]},
     "ai_disruption": {

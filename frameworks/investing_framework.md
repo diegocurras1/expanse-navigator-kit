@@ -151,8 +151,10 @@ Each company is valued three ways and the results are always shown side by side.
   - **Investment company, `holdco_nav_compounding`:** return = NAV-per-share growth (each holding's value
     grows with its earnings at a constant multiple, plus dividends received, less holding costs, interest, tax leakage and
     the dividend paid) + dividends + the change in the discount; value today = NAV × (1 − assumed discount).
-  - **Cost of equity in other currencies:** local risk-free rate + the same equity risk premium (~6%) as every other name
-    (e.g. SEK: 2.75% + beta × 6%). Your own sheets keep their convention; the currency-consistent rate is shown as contrast.
+  - **Cost of equity in other currencies (rule A, the user 2026-12-18):** local 10-year government yield + the same equity risk
+    premium (6%) as every other name, beta unchanged. Applied as overrides on every EUR, GBP and SEK name (2026-12-18 yields: Bund 3.23%,
+    gilt 4.93%, SGB 2.93%). **JPY (CIO on your delegation, 2026-12-18):** the same rule, 10y JGB (2.701% on 2026-12-17, MoF)
+    + 6% ERP; first name ACME. USD names keep rf 4% / market 10%; TWD names are built in USD; MXN has its own item.
 - **Value bridge:** every report walks from your sheet's value to today's value one fact at a time (FX, share count,
   debt, cash, claims), then the roll-forward, starting margin, overrides and scenario weighting.
 
@@ -177,8 +179,8 @@ audited for the unified model on 2026-12-10; older engine-only rulings (exit pre
 - **Calibrated discount-rate bands:** USD 7.5–9.5% (8.0% average); EUR / SEK 7.0–8.5% (7.25% average); GBP 7.5–8.5%;
   CAD 7.25–8.5%. The discount rate is **never** used to express a view on a company.
 - **Terminal growth** 2.0–2.5% (3.0% for proven compounders). Terminal margins above the historical peak need a written justification.
-- **Business-model variants** handle special cases: credit-book lenders (ACME), serial acquirers, Acme-type, retail
-  roll-outs (EXMP), brokers (EXMP), holdcos (EXMP) and private or pre-IPO companies (EXMP, ANT).
+- **Business-model variants** handle special cases: credit-book lenders (EXMP), serial acquirers, Acme-type, retail
+  roll-outs (ACME), brokers (ACME), holdcos (ACME) and private or pre-IPO companies (EXMP, ANT).
 
 ### 4.4 Returns and prices (every view)
 Every view (your model, CIO view, engine) shows the same **returns block** in its DCF tab and report: per scenario and
@@ -341,7 +343,9 @@ and chained across them, so trades don't distort it.
   6. monitors, a thesis entry and a report.
 - **Source order:**
   1. filings (10-K / 10-Q / 20-F / annual reports);
-  2. letters, results presentations, transcripts and investor-relations material;
+  2. letters, results presentations, earnings calls and investor-relations material. Every DD reads the **latest call plus
+     the 3 before it** (and an investor day from the last 2 years): `expanse transcripts` takes them from your notes folder
+     folders first, then Motley Fool. The analyst writes one ≤ 500-word call digest; the other agents read the digest;
   3. your TIKR / Koyfin / Fiscal.ai exports;
   4. reputable third parties.
   your own notes are checklists, never inputs.

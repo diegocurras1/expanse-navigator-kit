@@ -21,7 +21,7 @@ def root() -> Path:
 
 
 def company_dir(ticker: str) -> Path:
-    """companies/<TICKER>; short aliases resolve to an existing folder (LAGR → EXMP, HEI → EXMP, KARNEL → EXMP)."""
+    """companies/<TICKER>; short aliases resolve to an existing folder (LAGR → ACME, HEI → ACME, KARNEL → ACME)."""
     base = root() / "companies"
     t = ticker.upper()
     if (base / t).exists() or not base.exists():

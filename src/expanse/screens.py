@@ -1,6 +1,6 @@
 """Screenshot → financial table, column-aligned, cross-checked.
 
-    uv run expanse screenshot EXMP ~/Desktop/Screenshot*.png [--provider fiscal|tikr] [--currency SEK]
+    uv run expanse screenshot ACME ~/Desktop/Screenshot*.png [--provider fiscal|tikr] [--currency SEK]
 
 1. macOS Vision OCR with bounding boxes (tools/ocr.swift --json).
 2. Header row = the row with ≥3 period-like tokens; each period gets a column x-centre.

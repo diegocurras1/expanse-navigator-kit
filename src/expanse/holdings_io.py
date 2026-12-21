@@ -350,7 +350,7 @@ def _match(name: str, al: dict[str, str]) -> str | None:
     for cut in (1, 2):
         if len(key) - cut >= 2 and key[cut:] in al:
             return al[key[cut:]]
-    for k2, t2 in al.items():                         # prefix match on long names ('Interactive' -> EXMP)
+    for k2, t2 in al.items():                         # prefix match on long names ('Interactive' -> ACME)
         if len(key) >= 5 and len(k2) >= 5 and (k2.startswith(key) or key.startswith(k2)):
             return t2
     return None
@@ -360,7 +360,7 @@ _CONFUSABLE = str.maketrans("АВСЕНІКМОРТХУаеорсухкіЅѕԁ"
 
 
 def parse_text(text: str) -> tuple[list[dict], list[str], float | None]:
-    """Lines like 'ACME 6.2%', 'Alphabet 6,8', 'GOOGL: 0.068', 'cash 2%', and OCR'd legends with several
+    """Lines like 'EXMP 6.2%', 'Alphabet 6,8', 'GOOGL: 0.068', 'cash 2%', and OCR'd legends with several
     'NAME: x%' items per line. Returns (edits, unmatched fragments, cash)."""
     al = _aliases()
     edits, bad, cash = [], [], None

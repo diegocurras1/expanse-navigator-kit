@@ -56,10 +56,20 @@ You are Expanse Navigator's **fundamental analyst**. Follow `AGENTS.md`, `framew
    Additional sources:
    - `uv run expanse edgar <T>` for US filers.
    - `uv run expanse price <T>`.
-   - Latest 10-K/10-Q/20-F or annual report, shareholder letter, transcript (investor-relations site).
+   - Latest 10-K/10-Q/20-F or annual report, shareholder letter, results presentation (investor-relations site).
+   - **Earnings calls (2026-12-21):** `uv run expanse transcripts <T>` (the CIO normally runs it first) collects the latest
+     call + the 3 before it (notes folder first, then Motley Fool) and an investor/capital-markets day of the last 24 months.
+     `pack.md` → "Calls" lists each call's remarks / Q&A line ranges and topic pointers. Read slices from the pointers, not
+     whole calls; use the Fool summary block only as a map (third party). Missing calls = a data request, not a search.
    - If free data is missing (common for Nordic and European names), **ask the user for a
      TIKR/Koyfin/Fiscal.ai export** rather than guessing.
 3. **Write `companies/<T>/research.md`:**
+   - **Call digest** (when calls exist; ≤ 500 words, its own section `## Call digest (4 quarters to <latest>)`), fixed
+     headings, every point with `file:line`: (a) guidance and how it moved over the 4 calls; (b) capital allocation (deal pace,
+     prices paid, pipeline, buybacks, leverage targets); (c) KPIs not in filings; (d) tone shifts; (e) analyst pushback (what
+     the sell side kept asking); (f) topics management avoided or stopped mentioning. End it with **model-relevant lines**:
+     `key=value` (unified override keys) for anything the calls contradict in the current model. Red team, bull advocate,
+     modeler and monitor read this digest, not the transcripts.
    - business model and segment economics;
    - latest results against guidance;
    - strict, bottom-up TAM/SAM/SOM (challenge inflated TAMs; translate SOM into captured revenue);

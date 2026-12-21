@@ -1,6 +1,6 @@
 """Draft assumptions.yaml: deterministic facts from fundamentals + price + conventions; judgement left as TODO.
 
-    uv run expanse draft EXMP --variant serial_acquirer [--force]
+    uv run expanse draft ACME --variant serial_acquirer [--force]
 
 Facts filled (with source/date/type):  price, trading ccy, FX to reporting ccy (both legs resolved), shares,
 net debt (simple; flagged for review), base-year revenue/margin, 10-yr peak EBIT margin, D&A, capex split

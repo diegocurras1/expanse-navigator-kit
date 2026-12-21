@@ -61,7 +61,7 @@ value shown with and without); stale facts (> 100 days); non-reproducing sheet.
 
 **No tab in your sheets (approved 2026-12-02).** The main model is still your structure, filled with Expanse
 inputs (`companies/<T>/standard_expanse.yaml` and/or `serial_expanse.yaml`, `main_source: expanse`): 5 cases spaced like
-his, his CAPM conventions (rf 4%, market return 10%, beta per company, after-tax cost of debt), TGR 2–2.5%, terminal
+his, his CAPM conventions (rf 4%, market return 10% for USD; for EUR/GBP/SEK/JPY the local 10y yield + 6% ERP, rule A 2026-12-18, JPY added the same day (JGB 2.701%); beta per company, after-tax cost of debt), TGR 2–2.5%, terminal
 margins not above the historical peak without evidence. So every ranked name uses the same structure and discount-rate
 method. The report shows "your sheet: none" and flags the inputs as Expanse-built until the user adds a tab or reviews them.
 
@@ -98,7 +98,7 @@ EBITA           = EBIT + acquired-intangible amortisation
     healthcare services. Faster fades need evidence (falling SBC per employee, a headcount plan).
     **Company floor (2026-12-16, first application):** without that evidence the mature level is no lower than ~70%
     of the company's lowest SBC/revenue year in the last eight. Repeated price-hurdle programmes (two or more waves,
-    e.g. ACME 2018/2019/2024/2026, EXMP 2022/2026) are recurring: add a ~1–1.5pt re-grant allowance above the peer level.
+    e.g. ACME 2018/2019/2024/2026, ACME 2022/2026) are recurring: add a ~1–1.5pt re-grant allowance above the peer level.
   - **One-off price-hurdle awards** (e.g. ACME XSP / CEO award, tranches vesting only at share prices far above
     today's) are **not** a recurring margin cost. Each tranche is costed once, as SBC in the year its hurdle is
     within ~25% of the price. Tranches far out of the money stay out of the base case. They come back through the
@@ -211,7 +211,7 @@ The schema rejects a risk that is applied through more than one channel.
 | Variant | Adjustment |
 |---|---|
 | `standard` | none |
-| `embedded_lending` (ACME, SE) | Deduct `equity_ratio × Δcredit book`. Credit losses go in the margin (or the provision line), not also in WACC |
+| `embedded_lending` (EXMP, SE) | Deduct `equity_ratio × Δcredit book`. Credit losses go in the margin (or the provision line), not also in WACC |
 | `serial_acquirer` | Acquisition cohorts: acquired revenue = revenue × acquired growth, spend = acquired revenue × purchase EV/Sales. Report harvest vs all-in FCF and the cohort return. Use harvest FCF for the exit cross-check |
 | `heico_type` | Serial acquirer plus an EBITA exit metric. Amortisation is added back only while acquisitions are still deducted. Maintenance capex, cash interest and tax are still deducted |
 | `retail_rollout` | Growth lease investment = capitalised lease per € of revenue × ΔRevenue. Lease liabilities are included in net debt if they are material |
