@@ -55,6 +55,9 @@ def stress(ticker: str, cases: list[str]) -> list[str]:
             _apply(cum, case)
         except Exception as e:  # noqa: BLE001
             out.append(f"[{case}] ERROR: {str(e)[:300]}")
+    if any("market.price" in c for c in cases):
+        out.append("note: a price change also moves the central exit (it blends the DCF multiple 50/50 with TODAY's market "
+                   "multiple, calibration v2), so the central 5y moves less than the pure DCF; see the strict case for the full repricing")
     if len(cases) > 1:
         try:
             c3, p3, l3 = _run(cum)

@@ -540,3 +540,45 @@ def report_md(r: dict) -> str:
     if r["changelog"]:
         L += ["", "## Change log", ""] + [f"- {x}" for x in r["changelog"]]
     return "\n".join(L) + "\n"
+
+
+def pbstress(t: str, cases: list[str]) -> list[str]:
+    """In-memory stress of the speculative playbook (2026-12-22, for the bull / red agents): each case is
+    'path=value;path=value' on speculative.yaml (dotted paths, YAML values), e.g. "weights.evidence.multibagger=0.10;
+    weights.evidence.base=0.30" or "scenarios.base.exit_multiple=24". Nothing is written."""
+    import copy
+    import yaml as _y
+    d0 = load(t)
+    if d0 is None:
+        raise PlaybookError(f"{t}: no speculative.yaml")
+    r0 = run(t, copy.deepcopy(d0), write=False)
+    f = lambda r: (r["lenses"]["evidence"]["expected_multiple"], r["lenses"]["evidence"]["annual_return"], r["lenses"]["conviction"]["expected_multiple"])  # noqa: E731
+    e0, a0, c0 = f(r0)
+    out = [f"{t} playbook base: evidence {e0:.2f}x ({a0 * 100:+.1f}%/yr 10y) | conviction {c0:.2f}x"]
+    cum = copy.deepcopy(d0)
+    for case in cases:
+        d = copy.deepcopy(d0)
+        for part in case.split(";"):
+            k, v = part.split("=", 1)
+            for dd in (d, cum):
+                node = dd
+                ks = k.strip().split(".")
+                for x in ks[:-1]:
+                    node = node[int(x)] if isinstance(node, list) else node.setdefault(x, {})
+                val = _y.safe_load(v)
+                last = ks[-1]
+                if isinstance(node, list):
+                    node[int(last)] = val
+                elif isinstance(node.get(last), dict) and "value" in node[last] and not isinstance(val, dict):
+                    node[last]["value"] = val
+                else:
+                    node[last] = val
+        try:
+            e1, a1, c1 = f(run(t, d, write=False))
+            out.append(f"  {case}: evidence {e1:.2f}x ({e1 - e0:+.2f}x; {a1 * 100:+.1f}%/yr) | conviction {c1:.2f}x ({c1 - c0:+.2f}x)")
+        except Exception as ex:  # noqa: BLE001
+            out.append(f"  {case}: ERROR {type(ex).__name__}: {ex}")
+    if len(cases) > 1:
+        e1, a1, c1 = f(run(t, cum, write=False))
+        out.append(f"  ALL cumulative: evidence {e1:.2f}x ({e1 - e0:+.2f}x) | conviction {c1:.2f}x ({c1 - c0:+.2f}x)")
+    return out

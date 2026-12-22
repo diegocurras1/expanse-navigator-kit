@@ -103,7 +103,27 @@ def build_rankings(h: dict) -> dict:
         r["rank"] = i
     for i, r in enumerate(opt, 1):
         r["rank"] = i
-    return {"core_satellite": core, "speculative": opt, "unranked": missing}
+    # watchlist speculative names (fix 2026-12-22, EXMP): scored the same way and placed against the held sleeve
+    # ("would rank #k"), never ranked into it and never a funding target
+    watch = []
+    for w_ in (h.get("watchlist") or []) + (h.get("candidates") or []):
+        if w_.get("sleeve") != "speculative":
+            continue
+        from .outcomes import latest as _otree
+        ot = _otree(w_["ticker"])
+        if not ot:
+            continue
+        hs = {"intact": 1.0, "watch": 0.6, "strained": 0.3, "broken": 0.0}
+        ev = (ot.get("evidence_score") or 2.5) / 5
+        th = hs.get((ot.get("thesis_health") or "watch").lower(), 0.6)
+        pay = max(0.0, min(1.0, (ot["cagr_10y_eur"] + 0.05) / 0.30))
+        sc = round(100 * (0.4 * ev + 0.3 * th + 0.3 * pay), 1)
+        watch.append({"ticker": w_["ticker"], "sleeve": "speculative", "weight": 0.0, "model": "outcome_tree", "score": sc,
+                      "outcome_10y_eur": ot["cagr_10y_eur"], "multibagger_payoff": ot["multibagger_payoff"],
+                      "implied_multibagger_p": ot["implied_multibagger_p_for_hurdle"], "p_loss_gt_50": ot["p_loss_gt_50"],
+                      "thesis_health": ot.get("thesis_health"), "would_rank": 1 + sum(1 for r in opt if r["score"] >= sc)})
+    watch.sort(key=lambda r: (-r["score"], r["ticker"]))
+    return {"core_satellite": core, "speculative": opt, "speculative_watch": watch, "unranked": missing}
 
 
 def guidance_flags(h: dict, rk: dict) -> list[str]:

@@ -87,7 +87,7 @@ Audit them with the same standard: discount rate, growth and margin cases (or RR
 capex / D&A / NWC, value after year 20, the claims deduction, and whether the Conservative case is a real downside.
 Measure each proposal with `uv run expanse ustress <T> "key=value;key=value" ...` (in memory; keys listed in
 `src/expanse/unified.py::ustress`). Propose changes as `contrast:` items (name, user, expanse, evidence, apply).
-Never edit `unified.yaml` or `sheet_dcf.yaml`.
+Never edit `unified.yaml` or `sheet_dcf.yaml`. Write each proposal as a ready-to-paste `contrast:` YAML block in your own file (redteam.md / bullcase.md); the modeler or CIO copies it into unified.yaml (by design: the reviewers stay read-only on models, 2026-12-22). Speculative names: measure playbook proposals with `uv run expanse pbstress <T> "weights.evidence.base=0.30;scenarios.base.exit_multiple=24"` (in memory, speculative.yaml dotted paths); never edit speculative.yaml.
 
 ## Speed rules
 - **Phase 1 does not measure** when the company is new (no `assumptions.yaml` filled / no `unified.yaml`): write proposals as `key=value` lines; measuring happens in phase 2. (all research agents, 2026-12-04)

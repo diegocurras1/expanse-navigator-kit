@@ -234,6 +234,10 @@ def apply_overrides(d: dict, ovs: list[dict]) -> dict:
     """
     d = copy.deepcopy(d)
     d.setdefault("_opts", {})
+    orig_mc = None
+    if d.get("margin_paths"):
+        orig_mc = {c: float(v[-1]) for c, v in d["margin_paths"].items()}      # targets = path ends (cases with a path)
+        d["margin_cases"] = {**(d.get("margin_cases") or {}), **orig_mc}
     for o in ovs or []:
         k, val = o["key"], o.get("value")
         if k.startswith("wacc."):
@@ -316,6 +320,20 @@ def apply_overrides(d: dict, ovs: list[dict]) -> dict:
             d["paths"][name] = [x * float(val) for x in d["paths"][name]]
         else:
             raise KeyError(f"unknown override key {k}")
+    # one margin definition (fix 2026-12-22, EXMP): when explicit margin_paths exist, margin_cases (the year-N targets) are
+    # derived from them, and a change to a target (shift.margin / case.margin_cases) moves that case's path by the same
+    # amount, ramped linearly from 0 in year 1 to the full change at the target year (the linear rule's shape).
+    mp = d.get("margin_paths")
+    if mp and orig_mc is not None:
+        for c, path in list(mp.items()):
+            new_t, old_t = (d.get("margin_cases") or {}).get(c), orig_mc.get(c)
+            if new_t is None or old_t is None or abs(float(new_t) - float(old_t)) < 1e-12:
+                continue
+            n = len(path)
+            ramp = np.arange(n) / max(n - 1, 1)
+            mp[c] = list(np.asarray(path, float) + (float(new_t) - float(old_t)) * ramp)
+    if mp:
+        d["margin_cases"] = {**(d.get("margin_cases") or {}), **{c: float(v[-1]) for c, v in mp.items()}}
     return d
 
 
@@ -1123,6 +1141,46 @@ def bridge(t: str) -> list[dict]:
     return out
 
 
+def parse_ov_value(v: str):
+    """YAML value of a stress / override; '{1:0.075, 5:0.06}' without spaces (which YAML reads as string keys) is
+    normalised so year anchors are integers and values floats (fix 2026-12-22, PRM KeyError '60')."""
+    import re as _re
+    txt = v.strip()
+    if txt.startswith("{"):
+        txt = _re.sub(r"([{,]\s*)(-?\d+(?:\.\d+)?)\s*:\s*", r"\1\2: ", txt)
+    val = yaml.safe_load(txt)
+    if isinstance(val, dict):
+        fixed = {}
+        for k, x in val.items():
+            kk = k
+            if isinstance(k, str) and _re.fullmatch(r"-?\d+", k.strip()):
+                kk = int(k)
+            if isinstance(x, str):
+                try:
+                    x = float(x)
+                except ValueError:
+                    pass
+            fixed[kk] = x
+        val = fixed
+    return val
+
+
+def ov_warning(o: dict) -> str | None:
+    """Warn on overrides that silently change much more than intended."""
+    k, v = str(o.get("key", "")), o.get("value")
+    if k.startswith(("path_base.", "path_tail.")) and isinstance(v, dict) and len(v) == 1:
+        y = next(iter(v))
+        return (f"{k} has ONE anchor ({y}): the whole path is held flat at {list(v.values())[0]} for every year. "
+                "For a year-1-only change use roll.margin_y1 (margin) or give at least two anchors.")
+    if k.startswith("path_base.") and isinstance(v, dict) and v:
+        last = max(int(y) for y in v)
+        if last < 15:
+            return (f"{k}: last anchor is year {last}, so its value ({v[last] if last in v else v[str(last)]}) is held flat to the end of the "
+                    "forecast (that is the rule). To change only the early years, add the existing Base value at a later year, "
+                    "e.g. {..., " + str(last + 1) + ": <Base>}, or use path_tail.")
+    return None
+
+
 def ustress(t: str, cases: list[str]) -> list[str]:
     """In-memory stress of the unified model. Each case: 'key=value;key=value' using override keys (wacc.value,
     wacc.beta, terminal_growth, path_base.growth={1:0.2,5:0.15}, path_base.roic=..., fact.other_claims=..., roll.base_revenue=...,
@@ -1138,10 +1196,13 @@ def ustress(t: str, cases: list[str]) -> list[str]:
         ovs = []
         for part in case.split(";"):
             k, v = part.split("=", 1)
-            o = {"key": k.strip(), "value": yaml.safe_load(v)}
+            o = {"key": k.strip(), "value": parse_ov_value(v)}
             if "@" in o["key"]:
                 o["key"], o["model"] = o["key"].split("@", 1)
             ovs.append(o)
+            w = ov_warning(o)
+            if w:
+                out.append(f"  WARNING {w}")
         cum += ovs
         _, _, _, ms = build_models(t, u, ovs)
         w1 = _weighted(ms, price, drift)

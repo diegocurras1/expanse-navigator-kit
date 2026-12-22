@@ -847,11 +847,21 @@ def stress(key: str) -> dict:
     return res
 
 
+def _finite(o):
+    """NaN / inf -> None so the file is valid JSON (fix 2026-12-22)."""
+    import math
+    if isinstance(o, dict):
+        return {k: _finite(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_finite(v) for v in o]
+    return None if isinstance(o, float) and not math.isfinite(o) else o
+
+
 def stress_all(write: bool = True) -> dict:
     out = {"date": str(dt.date.today()), "scenarios": {k: stress(k) for k in SCENARIOS}}
     if write:
         p = root() / "portfolio" / "stress.json"
-        p.write_text(json.dumps(out, indent=1, default=str))
+        p.write_text(json.dumps(_finite(out), indent=1, default=str, allow_nan=False))
     return out
 
 

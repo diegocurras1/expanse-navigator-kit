@@ -60,6 +60,33 @@ def _measure(base: dict, edits: dict) -> tuple[float, float]:
     return r.weighted["central"]["cagr_5y_eur"], r.monte_carlo["p_gt_hurdle_5y"]
 
 
+def _unified_measure(ticker: str, rulings: list) -> dict:
+    """{id: Δ5y} for rulings with a `unified:` key (list of {key, value} overrides, or a 'k=v;k=v' ustress string),
+    measured alone against the unified decision model (fix 2026-12-22: unified rulings used to show +0.0pt)."""
+    if not (company_dir(ticker) / "unified.yaml").exists() or not any(r.get("unified") for r in rulings):
+        return {}
+    from . import unified as U
+    u, _, _, models = U.build_models(ticker)
+    price = models[0][0].price
+    drift = (u.get("currency") or {}).get("fx_drift_vs_eur", 0.0)
+    b = U._weighted(models, price, drift)["cagr_5y_eur"]
+    out = {}
+    for r in rulings:
+        x = r.get("unified")
+        if not x:
+            continue
+        if isinstance(x, str):
+            ovs = []
+            for part in x.split(";"):
+                k, v = part.split("=", 1)
+                ovs.append({"key": k.strip(), "value": U.parse_ov_value(v)})
+        else:
+            ovs = list(x)
+        _, _, _, ms = U.build_models(ticker, u, ovs)
+        out[r["id"]] = U._weighted(ms, price, drift)["cagr_5y_eur"] - b
+    return out
+
+
 def apply_rulings(ticker: str, rulings_path: Path | None = None, run: bool = True) -> str:
     cdir = company_dir(ticker)
     rp = rulings_path or cdir / "rulings.yaml"
@@ -75,10 +102,11 @@ def apply_rulings(ticker: str, rulings_path: Path | None = None, run: bool = Tru
     date = str(R.get("date") or dt.date.today())
     rows = []
     applied: dict = {}
+    uni = _unified_measure(ticker, R["rulings"])
     for r in R["rulings"]:
         prop = r.get("proposed") or r.get("edits") or {}
         mc, mp = _measure(base, prop) if prop else (c0, p0)
-        rows.append((r, mc - c0, mp))
+        rows.append((r, mc - c0, mp, uni.get(r["id"])))
         if r["ruling"] in ("accepted", "partly") and r.get("edits"):
             applied.update({k: (v, r["id"]) for k, v in r["edits"].items()})
     # round-trip edit preserving comments/sources
@@ -102,11 +130,12 @@ def apply_rulings(ticker: str, rulings_path: Path | None = None, run: bool = Tru
     r1 = run_valuation(a1)
     c1, p1 = r1.weighted["central"]["cagr_5y_eur"], r1.monte_carlo["p_gt_hurdle_5y"]
     md = [f"### {ticker} — CIO rulings {date} (net: central {c0:.1%} → **{c1:.1%}**, P(>15%) {p0:.0%} → {p1:.0%})",
-          "| # | Side | Point | Measured (proposal alone) | Ruling | Applied | Reason |", "|---|---|---|---|---|---|---|"]
-    for r, dc, mp in rows:
+          "| # | Side | Point | Engine (proposal alone) | Unified (proposal alone) | Ruling | Applied | Reason |", "|---|---|---|---|---|---|---|---|"]
+    for r, dc, mp, du in rows:
         ed = ", ".join(f"`{k}`={v}" for k, v in (r.get("edits") or {}).items()) if r["ruling"] != "rejected" else "—"
         side = r.get("side") or ("bull" if str(r["id"]).upper().startswith("B") else "bear")
-        md.append(f"| {r['id']} | {side} | {r['point']} | {dc*100:+.1f}pt (P>15 {mp:.0%}) | **{r['ruling']}** | {ed} | {r.get('reason', '')} |")
+        eng = f"{dc*100:+.1f}pt (P>15 {mp:.0%})" if (r.get("proposed") or r.get("edits")) else "—"
+        md.append(f"| {r['id']} | {side} | {r['point']} | {eng} | {('%+.1fpt' % (du * 100)) if du is not None else '—'} | **{r['ruling']}** | {ed} | {r.get('reason', '')} |")
     out = "\n".join(md) + "\n"
     (cdir / f"rulings_{date}.md").write_text(out)
     if run:
@@ -331,19 +360,53 @@ def generate_report(tickers: list[str], title: str, out: Path | None = None) -> 
     return p
 
 
+def _add_word(t: str) -> str:
+    try:
+        from .outcomes import sleeve
+        S = sleeve()
+        return "passes (add candidate)" if t in (S.get("add_candidates") or []) else ("no adds (lowest evidence multiple)" if t == S.get("no_adds") else "not passed")
+    except Exception:  # noqa: BLE001
+        return "unknown"
+
+
 def journal_entry(t: str, action: str) -> str:
-    b = company_block(t)
-    R = b["R"]
-    probs = " / ".join(f"{k} {v['probability']:.0%}" for k, v in R["scenarios"].items())
-    bz = b["bz"]
-    txt = (f"\n## {dt.date.today()} — {t} — {action} (PROPOSAL, awaiting the user)\n"
-           f"- Engine run: companies/{t}/runs/{b['run']}/ — central 5y EUR {_pc(R['weighted']['central']['cagr_5y_eur'])}, "
-           f"P(>15%) {_pc(R['monte_carlo'].get('p_gt_hurdle_5y'), 0)}, P(loss) {_pc(R['monte_carlo'].get('p_loss_5y'), 0)}, "
-           f"Q {R.get('quality_score') or 0:.1f}, confidence {R['confidence']['final']}\n"
-           f"- Stated probabilities: {probs}\n"
-           + (f"- Buy zone: 12% at {bz.get('price_for_12pct')}, 15% at {bz.get('price_for_15pct')} {R['market']['currency']}\n" if bz else "")
-           + "- Why / strongest counter-argument: ✍️\n"
-           f"- Thesis-break signals: companies/{t}/monitors.yaml\n- your decision:\n")
+    """Journal proposal stub from the DECISION number (fix 2026-12-22): speculative names -> the scenario playbook (evidence
+    lens, payoff, P(loss), milestones); core / satellite -> the decision blend and its buy price (views listed beside it)."""
+    from .ui import latest_runs
+    from . import verdict as V
+    from .holdings_io import raw
+    h = raw()
+    row = next((p for p in (h.get("positions") or []) + (h.get("watchlist") or []) if p["ticker"] == t), {})
+    u, e, un, en = latest_runs(t)
+    dc = V.decision(t, u, e, row.get("sleeve"))
+    head = f"\n## {dt.date.today()} — {t} — {action} (PROPOSAL, awaiting the user)\n"
+    if dc.get("view") == "playbook":
+        from .playbook import latest as _pl, next_milestone
+        pb = _pl(t) or {}
+        ev = (pb.get("lenses") or {}).get("evidence") or {}
+        cv = (pb.get("lenses") or {}).get("conviction") or {}
+        w = ev.get("weights") or {}
+        nm_ = next_milestone(pb) or {}
+        txt = (head + f"- Decision model: speculative playbook, run {pb.get('as_of')} — evidence payoff {ev.get('expected_multiple') or 0:.2f}x "
+               f"({_pc(ev.get('annual_return'))} a year over 10y), conviction {cv.get('expected_multiple') or 0:.2f}x, "
+               f"P(loss) {_pc(ev.get('p_loss'), 0)}, P(−50%) {_pc(ev.get('p_loss_gt_50'), 0)}\n"
+               f"- Stated probabilities (evidence): " + " / ".join(f"{(pb.get('labels') or {}).get(k, k)} {v:.0%}" for k, v in w.items()) + "\n"
+               f"- Price for 1.0x: {dc.get('buy_below') and round(dc['buy_below'], 2)} {dc.get('ccy') or ''}; add test: "
+               f"{_add_word(t)}\n"
+               f"- Next milestone: {nm_.get('id') or '—'} by {nm_.get('by') or '—'} — {nm_.get('test') or ''}\n")
+    else:
+        vs = dc.get("views") or {}
+        lab = {"owner": "You", "cio": "CIO view", "engine": "engine", "decision": "decision model"}
+        R = u or e or {}
+        probs = " / ".join(f"{k} {v['probability']:.0%}" for k, v in (R.get("scenarios") or {}).items())
+        txt = (head + f"- Decision number: {dc.get('label')} — 5y EUR {_pc(dc.get('ret5'))}, long-run {_pc(dc.get('lr'))}"
+               + (f" ({'; '.join(x for x in [dc.get('note')] if x)})" if dc.get("note") else "") + "\n"
+               f"- Views: " + ", ".join(f"{lab.get(k, k)} {_pc(x.get('r5'))}" for k, x in vs.items()) + f" — runs {un or '—'} / {en or '—'}\n"
+               f"- P(>15%) {_pc((R.get('monte_carlo') or {}).get('p_gt_hurdle_5y'), 0)}, Q {R.get('quality_score') or 0:.1f}, "
+               f"confidence {(R.get('confidence') or {}).get('final')}; stated probabilities: {probs}\n"
+               + (f"- Buy below (blend returns 15%): {dc['buy_below']:,.2f} {dc.get('ccy') or ''} vs price {dc.get('price')}\n" if dc.get("buy_below") else ""))
+    txt += ("- Why / strongest counter-argument: ✍️\n"
+            f"- Thesis-break signals: companies/{t}/monitors.yaml\n- your decision:\n")
     jp = root() / "portfolio" / "journal.md"
     jp.write_text(jp.read_text().rstrip() + "\n" + txt)
     return txt

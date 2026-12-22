@@ -5,6 +5,8 @@ cite them (type: reported) and staleness can be detected.
 """
 from __future__ import annotations
 
+import re
+
 import datetime as dt
 import json
 from pathlib import Path
@@ -179,6 +181,38 @@ def price_snapshot(ticker: str, out_dir: Path, yf_symbol: str | None = None, fx_
     return path
 
 
+def html_to_text(h: str) -> str:
+    """HTML (incl. EDGAR .htm with inline XBRL) -> readable text: table rows become ' | '-joined lines."""
+    import html as _h
+    h = re.sub(r"(?is)<(script|style|head)\b.*?</\1>", " ", h)
+    h = re.sub(r"(?is)<ix:header>.*?</ix:header>", " ", h)
+    h = re.sub(r"(?i)</t[dh]\s*>", " | ", h)
+    h = re.sub(r"(?i)<br\s*/?>|</(p|div|tr|li|h[1-6])\s*>", "\n", h)
+    h = re.sub(r"<[^>]+>", " ", h)
+    h = _h.unescape(h).replace("\xa0", " ")
+    h = re.sub(r"[ \t]+", " ", h)
+    h = re.sub(r" ?\| ?(\| ?)+", " | ", h)
+    lines = [ln.strip(" |") for ln in h.splitlines()]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(ln for ln in lines if ln.strip() or True)).strip()
+
+
+def xlsx_to_text(file: Path) -> str:
+    """Every sheet of a workbook as text: '## Sheet' then one ' | '-joined line per non-empty row (values, not formulas)."""
+    from openpyxl import load_workbook
+    wb = load_workbook(str(file), data_only=True, read_only=True)
+    out = []
+    for ws in wb.worksheets:
+        out.append(f"## {ws.title}")
+        for row in ws.iter_rows(values_only=True):
+            vals = ["" if v is None else str(v) for v in row]
+            if any(v.strip() for v in vals):
+                while vals and not vals[-1].strip():
+                    vals.pop()
+                out.append(" | ".join(vals))
+        out.append("")
+    return "\n".join(out)
+
+
 def extract_text(file: Path, out_dir: Path) -> Path:
     """PDF / DOCX / TXT → plain text (so agents can read filings, letters, transcripts)."""
     suf = file.suffix.lower()
@@ -198,6 +232,10 @@ def extract_text(file: Path, out_dir: Path) -> Path:
         text = "\n".join(parts)
     elif suf in (".txt", ".md", ".csv"):
         text = file.read_text(errors="ignore")
+    elif suf in (".htm", ".html", ".xhtml"):
+        text = html_to_text(file.read_text(errors="ignore"))        # EDGAR exhibits (fix 2026-12-22)
+    elif suf in (".xlsx", ".xlsm"):
+        text = xlsx_to_text(file)                                    # IR data sheets (fix 2026-12-22)
     else:
         raise ValueError(f"unsupported file type {suf} (images: describe them or use macOS OCR)")
     out_dir.mkdir(parents=True, exist_ok=True)

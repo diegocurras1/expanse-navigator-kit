@@ -722,6 +722,12 @@ def cmd_rank(args):
         print(f"| {r['rank']} | {r['ticker']} | {r['weight']:.1%} | {pct(r.get('outcome_10y_eur'))} | "
               f"{(str(round(r['multibagger_payoff'], 1)) + 'x') if r.get('multibagger_payoff') else '—'} | {pct(ib, 0) if ib is not None else 'n/a'} | "
               f"{pct(r.get('p_loss_gt_50'), 0)} | {r.get('thesis_health') or r['thesis_status']} | {r['score']:.1f} | {pct(r.get("dcf_5y_eur"))} |")
+    if rk.get("speculative_watch"):
+        print("\nWatchlist speculative (not held; placed against the sleeve, never ranked into it):")
+        print("| Ticker | Would rank | 10y (evidence) | Multibagger payoff | P(-50%) | Thesis | Score |\n|---|---|---|---|---|---|---|")
+        for r in rk["speculative_watch"]:
+            print(f"| {r['ticker']} | #{r['would_rank']} of {len(rk['speculative']) + 1} | {pct(r.get('outcome_10y_eur'))} | "
+                  f"{r.get('multibagger_payoff') or 0:.2f}x | {pct(r.get('p_loss_gt_50'), 0)} | {r.get('thesis_health')} | {r['score']:.1f} |")
     if rk["unranked"]:
         print(f"\nUnranked (no engine run yet): {', '.join(rk['unranked'])}")
 
@@ -1001,6 +1007,11 @@ def main(argv=None):
     s.add_argument("tickers", nargs="+"); s.set_defaults(fn=cmd_pack)
     s = sp.add_parser("serial-check", help="value companies/<T>/serial_expanse.yaml standalone")
     s.add_argument("ticker"); s.set_defaults(fn=cmd_serial_check)
+    s = sp.add_parser("pbstress", help="in-memory stress of the speculative playbook: 'path=value;path=value' per case (speculative.yaml paths)")
+    s.add_argument("ticker")
+    s.add_argument("cases", nargs="+")
+    s.set_defaults(fn=lambda a: print("\n".join(__import__("expanse.playbook", fromlist=["pbstress"]).pbstress(
+        __import__("expanse.io", fromlist=["company_dir"]).company_dir(a.ticker).name, a.cases))))
     s = sp.add_parser("ustress", help="in-memory stress of the unified model: 'key=value;key=value' per case")
     s.add_argument("ticker"); s.add_argument("cases", nargs="+")
     s.set_defaults(fn=lambda a: print("\n".join(__import__("expanse.unified", fromlist=["ustress"]).ustress(

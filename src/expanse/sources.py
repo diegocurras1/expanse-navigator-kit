@@ -169,15 +169,15 @@ def fetch(url: str, t: str, name: str | None = None) -> Path:
         raw = raw_dir / f"{stem}.pdf"
     elif "word" in ctype or url.lower().endswith(".docx"):
         raw = raw_dir / f"{stem}.docx"
+    elif ("spreadsheet" in ctype or "excel" in ctype or url.lower().split("?")[0].endswith((".xlsx", ".xlsm"))
+          or r.content[:2] == b"PK" and b"xl/" in r.content[:4000]):
+        raw = raw_dir / f"{stem}.xlsx"                 # fix 2026-12-22: was saved as HTML -> binary .txt
     else:
         raw = raw_dir / f"{stem}.html"
     raw.write_bytes(r.content)
     if raw.suffix == ".html":
-        txt = re.sub(r"(?is)<(script|style).*?</\1>", " ", r.text)
-        txt = re.sub(r"<[^>]+>", " ", txt)
-        txt = re.sub(r"&nbsp;|&#160;", " ", txt)
-        txt = re.sub(r"[ \t]+", " ", txt)
-        txt = re.sub(r"\n\s*\n+", "\n\n", txt)
+        from .data import html_to_text
+        txt = html_to_text(r.text)
         out = src / f"{stem}.txt"
         out.write_text(f"# fetched from: {url}\n# retrieved: {_ts()}\n\n{txt}")
     else:

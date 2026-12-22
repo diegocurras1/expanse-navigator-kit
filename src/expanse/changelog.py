@@ -120,6 +120,8 @@ def diff_runs(old_dir: Path, new_dir: Path) -> dict:
             continue
         o, n = fo.get(path), fn.get(path)
         vo, vn = _val(o), _val(n)
+        if vo is None and vn is None:
+            continue                       # absent vs null is not a change (fix 2026-12-22, ACME growth_hint None -> None)
         if o is None or n is None:
             cats["modelling_corrections"].append({"path": path, "old": vo, "new": vn, "why": "input added/removed"})
             continue
