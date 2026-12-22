@@ -36,8 +36,9 @@ sheet's share price to <1% (all 58 tabs match to 0.0000% on 2026-12-02). A tab t
 2. **Roll-forward:** base year = the current fiscal year (9M reported + a Q4 estimate with its maths shown); year 1 =
    next year. your per-year paths shift one year earlier so each calendar year keeps the user's assumption. The serial
    WACC maturity path stays anchored to the valuation date.
-3. **Scenarios:** Conservative / Base / Optimistic at **25 / 50 / 25**, with growth and margin (or RR and ROIC) moving
-   together. The two Highly cases are tails used by the Monte Carlo (case position ~ N(0, 0.71) per axis,
+3. **Scenarios:** 25 / 50 / 25 around the case the sheet **selects** (Conservative / Base / Optimistic when Base is selected),
+   with growth and margin (or RR and ROIC) moving together; beyond the edge the end case takes the weight; an axis re-anchored by
+   a proposal (path_base / path_tail / shift) is centred on its corrected path (the user 2026-12-22, rule (b)). The two Highly cases are tails used by the Monte Carlo (case position ~ N(0, 0.71) per axis,
    correlation 0.5, interpolated between your five cases).
 4. **Serial acquirers:** main 70% / cross-check 30%. ACME family: serial main, standard cross-check. Nordic serial
    acquirers, Acme, Acme etc.: standard main, serial cross-check. Where the user has no tab for the cross-check, the

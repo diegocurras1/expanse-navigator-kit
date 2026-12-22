@@ -112,8 +112,7 @@ the blend of the three** (ruled 2026-12-22):
 - **Confidence:** a view with low confidence gets half weight. A view whose Base case needs revenue growth above the 90th
   percentile of what peers of that size achieved (the outside view) counts one confidence level lower.
 - **Exclusions and down-weights:** a view is removed (or, with `factor: 0.5`, given part of its weight) only with a written, dated
-  ruling (`exclude_views:`), shown on the company and the table. In force: EXMP You view excluded until the case-selection
-  rule is decided; ACME engine at half weight (thin data) until the FY26 results (both the user 2026-12-22).
+  ruling (`exclude_views:`), shown on the company and the table. In force: ACME engine at half weight (thin data) until the FY26 results (the user 2026-12-22).
 - **Uses:** ranking (blended 5y + 0.1 × (Q − 80)), verdicts (Review under 10%, Add at or below the buy price), next euro, the
   switch rule (≥ 3-pt gap on the blend and a thesis-break signal) and the **buy price** (the price at which the blend returns 15%).
 - **Why:** averaging independent forecasts beats any single one on average; the confidence rule stops a weak or stretched view
@@ -141,8 +140,10 @@ the blend of the three** (ruled 2026-12-22):
   - **Override:** a change to your input, made only for a clear sheet mistake or stale fact, with a reason and a ruling.
   - **Proposal:** a change the CIO recommends, measured and shown in the CIO view, **not applied to your model** until you ask for it in a session (then applied at once, with a journal line). At most 5 per name, each ≥ 0.5pt on the 5y.
   - **Contrast:** Expanse evidence that differs from your input, measured for information and never proposed.
-- **Scenarios:** your Conservative / Base / Optimistic cases weighted **25 / 50 / 25**, with growth and margin moving
-  together. A Monte Carlo over case positions gives P(5y > 15%).
+- **Scenarios:** your cases weighted **25 / 50 / 25** around the case your sheet **selects** (usually Base: Conservative /
+  Base / Optimistic), with growth and margin moving together; beyond the edge the end case takes the weight (EXMP selects
+  Highly Conservative: HC 75 / C 25). A CIO proposal that re-anchors a path is centred on that path, so the selection is not
+  counted twice (the user 2026-12-22). A Monte Carlo over case positions gives P(5y > 15%).
 - **Serial acquirers:** **70% main / 30% cross-check.** The ACME family uses serial as main; the Nordic compounders,
   Acme, Acme and Acme use standard as main with serial as the cross-check. A gap above 25% between the two is flagged.
 - **Names without a tab in your sheets** get a model built by Expanse in your structure, using your conventions. It is

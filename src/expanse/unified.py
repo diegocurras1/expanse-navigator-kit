@@ -17,7 +17,9 @@ Returns:
   irr_long_run        flat discount rate at which the model's value = today's price (long-run implied return)
   cagr_5y / 10y       IRR of: −price, FCF per share years 1..N, value per share at N (model value rolled forward at
                       the model's own discount rate). If price = value the N-year return equals the WACC.
-Scenarios: Conservative / Base / Optimistic at 25/50/25 (growth and margin, or RR and ROIC, moving together);
+Scenarios: Conservative / Base / Optimistic at 25/50/25 (growth and margin, or RR and ROIC, moving together), centred on the
+case the sheet SELECTS (the user 2026-12-22, rule (b); the end case takes the weight beyond the edge; a re-anchored Base path is
+its own centre);
 Highly cases are tails used by the Monte Carlo (case position ~ N(0, 0.707) per axis, axes correlated 0.5).
 """
 from __future__ import annotations
@@ -518,6 +520,12 @@ class Model:
         return self._interp({c: (v,) for c, v in self.nwc_tab.items()}, pa, 0)
 
     def paths(self, pa, pb):
+        # case-selection rule (the user 2026-12-22, rule (b)): positions are relative to the case the sheet SELECTS, so
+        # 25/50/25 is centred on it; beyond the edge the end case takes the weight (clipped in _interp). Base-selected
+        # sheets have offset 0 (no change). The CIO view keeps offset 0 when its proposals re-anchor the growth path.
+        off = getattr(self, "sel_offset", (0.0, 0.0))
+        pa = np.atleast_1d(np.asarray(pa, float)) + off[0]
+        pb = np.atleast_1d(np.asarray(pb, float)) + off[1]
         if self.layout == "standard":
             return self._interp(self.tables, pa, 0), self._interp(self.tables, pb, 1)
         rr = self._interp({c: (v,) for c, v in self.rr_tab.items()}, pa, 0)
@@ -765,8 +773,9 @@ def _price_for(models, target, drift, lo=None, hi=None) -> float | None:
 
 def _grid_standard(m: Model) -> dict:
     gr = {}
+    og, om = getattr(m, "sel_offset", (0.0, 0.0))        # grid rows / columns are the sheet's absolute cases
     for cg in CASES:
-        gr[cg] = {cm: _f(m.value(np.array([POS[cg]]), np.array([POS[cm]]))["value_ps"][0]) for cm in CASES}
+        gr[cg] = {cm: _f(m.value(np.array([POS[cg] - og]), np.array([POS[cm] - om]))["value_ps"][0]) for cm in CASES}
     wt = {}
     for dw in (-0.01, -0.005, 0.0, 0.005, 0.01):
         row = {}
@@ -780,8 +789,9 @@ def _grid_standard(m: Model) -> dict:
 
 def _grid_serial(m: Model) -> dict:
     gr = {}
+    oa, ob = getattr(m, "sel_offset", (0.0, 0.0))
     for ca in CASES:
-        gr[ca] = {cb: _f(m.value(np.array([POS[ca]]), np.array([POS[cb]]))["value_ps"][0]) for cb in CASES}
+        gr[ca] = {cb: _f(m.value(np.array([POS[ca] - oa]), np.array([POS[cb] - ob]))["value_ps"][0]) for cb in CASES}
     z = np.array([0.0])
     ex = {str(e): _f(m.value(z, z, excess_end=e)["value_ps"][0]) for e in (15, 20, 25)}
     ex["none"] = _f(m.value(z, z, excess_end=0)["value_ps"][0])
@@ -892,6 +902,17 @@ def _flags(t, main: Model, models, u, d_sheet, results) -> list[str]:
     return fl
 
 
+def selection_offset(d: dict, layout: str, ovs: list | None = None) -> tuple[float, float]:
+    """Positions of the sheet's SELECTED cases (growth, margin) or (rr, roic): the centre of the 25/50/25 weighting
+    (rule (b), the user 2026-12-22). An axis whose Base path is re-anchored by an override (path_base.<axis>, e.g. a CIO
+    growth proposal) is centred on that corrected path instead, so the selection is not counted twice."""
+    sel = d.get("selected") or {}
+    ax = ("growth", "margin") if layout == "standard" else ("rr", "roic")
+    # proposals written against the Base-centred model (path_base / path_tail re-anchors, shift.<axis>) keep that axis on Base
+    reb = {str(o.get("key", "")).split(".", 1)[1] for o in (ovs or []) if str(o.get("key", "")).startswith(("path_base.", "path_tail.", "shift."))}
+    return tuple(0.0 if (a in reb or sel.get(a) not in POS) else float(POS[sel[a]]) for a in ax)
+
+
 def build_models(t: str, u: dict | None = None, extra_overrides: list | None = None):
     u = copy.deepcopy(u or load_unified(t))
     allov = list(u.get("overrides") or []) + list(extra_overrides or [])
@@ -927,6 +948,7 @@ def build_models(t: str, u: dict | None = None, extra_overrides: list | None = N
     d_main = load_main_input(t, main_layout, main_src, bkov)
     d_main = apply_overrides(d_main, [o for o in allov if o.get("model", main_layout) == main_layout])
     main = Model(d_main, u, main_src)
+    main.sel_offset = selection_offset(d_main, main_layout, [o for o in allov if o.get("model", main_layout) == main_layout])
     models = [(main, 1.0)]
     cc = u.get("cross_check")
     if cc:
@@ -1081,13 +1103,18 @@ def bridge(t: str) -> list[dict]:
             uo = copy.deepcopy(u)
             uo["overrides"] = list(acc)
             _, _, mo, _ = build_models(t, uo)
-            out.append({"step": f"+ override: {_override_label(grp)}", "value_ps": _f(mo.value(zz, zz)["value_ps"][0])})
+            zc = zz - getattr(mo, "sel_offset", (0.0, 0.0))[0]      # built models are already centred on the selected case
+            out.append({"step": f"+ override: {_override_label(grp)}", "value_ps": _f(mo.value(zc, zc)["value_ps"][0])})
     # bridge_steps in unified.yaml: extra measured steps after the overrides (e.g. a lease proposal), not applied
     for b_ in u.get("bridge_steps") or []:
         _, _, mb, _ = build_models(t, u, b_["apply"])
-        out.append({"step": f"  (proposal, not applied) {b_['label']}", "value_ps": _f(mb.value(zz, zz)["value_ps"][0])})
+        zc = zz - getattr(mb, "sel_offset", (0.0, 0.0))[0]
+        out.append({"step": f"  (proposal, not applied) {b_['label']}", "value_ps": _f(mb.value(zc, zc)["value_ps"][0])})
     sc = sum(p * float(main.value(np.array([POS[n]]), np.array([POS[n]]))["value_ps"][0]) for n, p in SCEN.items())
-    out.append({"step": "+ scenario weighting Conservative/Base/Optimistic 25/50/25", "value_ps": sc})
+    off = getattr(main, "sel_offset", (0.0, 0.0))
+    lab = ("25/50/25 around your selected case (" + d["selected"].get("growth" if lay == "standard" else "rr", "Base") + "; the end case takes the weight beyond the edge)"
+           if any(off) else "Conservative/Base/Optimistic 25/50/25")
+    out.append({"step": f"+ scenario weighting {lab}", "value_ps": sc})
     if len(models) > 1:
         bl = sum(p * w * float(m.value(np.array([POS[n]]), np.array([POS[n]]))["value_ps"][0])
                  for n, p in SCEN.items() for m, w in models)
