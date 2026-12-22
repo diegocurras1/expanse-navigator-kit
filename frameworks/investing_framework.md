@@ -111,7 +111,9 @@ the blend of the three** (ruled 2026-12-22):
   proposals: the CIO view equals your model, so its weight goes to You. A missing view drops out.
 - **Confidence:** a view with low confidence gets half weight. A view whose Base case needs revenue growth above the 90th
   percentile of what peers of that size achieved (the outside view) counts one confidence level lower.
-- **Exclusions:** a view is removed only with a written, dated ruling (`exclude_views:`), shown on the company and the table.
+- **Exclusions and down-weights:** a view is removed (or, with `factor: 0.5`, given part of its weight) only with a written, dated
+  ruling (`exclude_views:`), shown on the company and the table. In force: EXMP You view excluded until the case-selection
+  rule is decided; ACME engine at half weight (thin data) until the FY26 results (both the user 2026-12-22).
 - **Uses:** ranking (blended 5y + 0.1 × (Q − 80)), verdicts (Review under 10%, Add at or below the buy price), next euro, the
   switch rule (≥ 3-pt gap on the blend and a thesis-break signal) and the **buy price** (the price at which the blend returns 15%).
 - **Why:** averaging independent forecasts beats any single one on average; the confidence rule stops a weak or stretched view

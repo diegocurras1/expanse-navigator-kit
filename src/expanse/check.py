@@ -61,6 +61,16 @@ def check_one(t: str) -> list[tuple[str, str]]:
     for it in cio.get("items") or []:
         if it in rej:
             out.append(("ERROR", f"{t}: CIO view still applies '{it}', which the user rejected"))
+    # blend exclusions / down-weights (exclude_views): a dated ruling, a known view, a factor in (0, 1) if given
+    for x in u.get("exclude_views") or []:
+        if not isinstance(x, dict) or x.get("view") not in ("owner", "cio", "engine"):
+            out.append(("ERROR", f"{t}: exclude_views entry needs view: owner|cio|engine ({x})"))
+        elif not x.get("ruling") or not re.search(r"20\d\d-\d\d-\d\d", str(x.get("ruling"))):
+            out.append(("ERROR", f"{t}: exclude_views {x.get('view')} has no dated ruling: it is ignored"))
+        elif x.get("factor") is not None and not (isinstance(x["factor"], (int, float)) and 0 < float(x["factor"]) < 1):
+            out.append(("ERROR", f"{t}: exclude_views {x.get('view')} factor must be between 0 and 1 (got {x['factor']})"))
+        elif x.get("review") and str(x["review"])[:10] < str(__import__('datetime').date.today()):
+            out.append(("WARN", f"{t}: exclude_views {x.get('view')} review date {x['review']} has passed: re-rule or remove"))
     if (cd / "decisions.yaml").exists():
         out.append(("ERROR", f"{t}: decisions.yaml exists (inbox retired 2026-12-15): fold it into unified.yaml"))
     # thesis text vs CIO existence

@@ -10,8 +10,9 @@ The decision return for a core / satellite name is a confidence-weighted blend o
   downgraded one level when its Base-case growth needs a 5y revenue CAGR above the 90th percentile of peer base rates
   (`base_rates.y5` in the unified run; the outside view). The CIO view is exempt from that check when its proposals
   change growth (it is the corrected path); otherwise it inherits it. A low view gets half its weight.
-- `exclude_views:` in companies/<T>/unified.yaml ({view: owner|cio|engine, reason, ruling}) removes a view with a dated
-  ruling; it is labelled wherever the blend is shown.
+- `exclude_views:` in companies/<T>/unified.yaml ({view: owner|cio|engine, reason, ruling[, factor, review]}) removes a view
+  with a dated ruling, or with `factor: 0.5` scales its weight (e.g. half weight on thin data) instead of removing it;
+  `review:` says when to revisit. It is labelled wherever the blend is shown.
 - Blended buy price: the price at which the blended 5y return = the hurdle, solved from each view's cash-flow vectors
   (You / CIO from the dcf tables, engine scaled from its own buy-zone price).
 
@@ -55,6 +56,9 @@ def exclusions(t: str) -> list[dict]:
     out = []
     for x in d.get("exclude_views") or []:
         if isinstance(x, dict) and x.get("view") in ("owner", "cio", "engine") and x.get("ruling"):
+            f = x.get("factor")
+            if f is not None and not (isinstance(f, (int, float)) and 0 < float(f) < 1):
+                continue                      # invalid factor: ignored (expanse check reports it)
             out.append(x)
     return out
 
@@ -110,13 +114,17 @@ def weights_for(t: str, vs: dict) -> tuple[dict, list[str]]:
     for k, b in base.items():
         if k not in vs or vs[k].get("r5") is None:
             continue
+        rf = 1.0
         if k in ex:
-            notes.append(f"{VIEW_LABEL[k]} excluded: {ex[k].get('reason')} ({ex[k].get('ruling')})")
-            continue
+            if ex[k].get("factor") is None:
+                notes.append(f"{VIEW_LABEL[k]} excluded: {ex[k].get('reason')} ({ex[k].get('ruling')})")
+                continue
+            rf = float(ex[k]["factor"])
+            notes.append(f"{VIEW_LABEL[k]} at {rf:.0%} weight by ruling: {ex[k].get('reason')} ({ex[k].get('ruling')})")
         f = R["low_factor"] if vs[k].get("conf") == "low" else 1.0
         if f < 1:
             notes.append(f"{VIEW_LABEL[k]} half weight (low confidence{': ' + vs[k]['why'] if vs[k].get('why') else ''})")
-        w[k] = b * f
+        w[k] = b * f * rf
     s = sum(w.values())
     return ({k: v / s for k, v in w.items()} if s else {}), notes
 

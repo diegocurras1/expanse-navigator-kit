@@ -11,7 +11,7 @@
 > (one fitted decision model for financials: 80/20; no CIO proposals: the CIO weight goes to You; a missing view
 > drops out). A view gets **half weight** when its confidence is low; a view whose Base case needs 5-year revenue growth
 > above the **90th percentile of peer base rates** counts one confidence level lower (the CIO view is exempt when its
-> proposals change growth). `exclude_views:` in unified.yaml removes a view only with a dated ruling, labelled wherever
+> proposals change growth). `exclude_views:` in unified.yaml removes a view (or scales it with `factor:`) only with a dated ruling, labelled wherever
 > shown. Ranking, verdicts, next euro, the switch rule and the **buy price** (the price at which the blend returns 15%,
 > solved from each view's cash flows) use the blend. Settings: `profile.yaml decision_blend`; code: `src/expanse/blend.py`.
 > Speculative names are unchanged (scenario playbook). The unified DCF below is still the model of record for your inputs.
