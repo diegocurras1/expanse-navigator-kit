@@ -58,10 +58,11 @@ TIPS = {
     "CIO view": "Your model with the CIO's proposed changes applied together. It is read-only until you ask for a change.",
     "your model": "Your own DCF (Google sheet) rolled to today's facts: price, shares, debt, cash, latest base year. Your judgement inputs are kept.",
     "Expanse-built model": "No sheet tab exists, so Expanse built the inputs in your model's structure (30-year growth × margin).",
-    "decision number": "The one return we decide on: the CIO view if it has proposals, otherwise your model; for speculative names the scenario model.",
+    "decision number": "The one return we decide on: the blended return (You 40 / CIO 40 / Engine 20, confidence-weighted); for speculative names the scenario model.",
+    "blended return": "You 40% + CIO view 40% + Engine 20% (80/20 when only one decision model exists), each view's weight halved if its confidence is low. A view whose Base case needs growth above the 90th percentile of peers counts as one confidence level lower. Rule since 2026-12-22.",
     "5-year return": "Expected yearly return in EUR over 5 years if the price moves to the model value, including cash flow received.",
     "long-run return": "The yearly return if you hold forever and the company delivers exactly the model's cash flows.",
-    "buy below": "The price at which the decision model returns 15% a year over 5 years (the hurdle).",
+    "buy below": "The price at which the blended return reaches 15% a year over 5 years (the hurdle).",
     "hurdle": "15% a year over 5 years: the bar for adding money.",
     "gate": "A dated event (results, a guide, a regulatory step) that decides the next action. Nothing is done before it.",
     "scenario model": "For speculative names: five ways the next ten years could go, valued in 2036 and weighted by evidence.",
@@ -70,6 +71,26 @@ TIPS = {
     "moat": "What stops competitors from taking the profits: switching costs, network effects, scale, licences, brand.",
     "what the price implies": "The growth the share price needs (reverse DCF): compare it with what the company has delivered.",
     "confidence": "How much to trust the model: data quality, how much value sits far in the future, how forecastable the drivers are.",
+    # added 2026-12-22 (Holdings, Speculative, Quality pages)
+    "engine": "An independent Expanse model with its own structure and exit multiple. A cross-check, never the decision number.",
+    "P(>15%)": "The chance the 5-year return beats 15% a year, from a simulation over the model's scenarios.",
+    "Q": "Quality score 0–100 from nine factors. It measures the business, not the price.",
+    "upside": "Model value per share ÷ today's price − 1.",
+    "verdict": "Hold, Add (price at or below the buy price), Good business wrong price, Review (5y return under 10%), Thesis broken or Speculative. From the written verdict when there is one, otherwise from the models and the thesis tests.",
+    "thesis tests": "Tests written in advance in monitors: a break line means the thesis is wrong. Dot: green on track, amber watch, red break signal.",
+    "next results": "Next scheduled results date (third-party calendar; check the investor-relations page).",
+    "milestone": "A dated, measurable test written in advance. Meeting it supports the optimistic weights; missing it reverts them.",
+    "evidence view": "Scenario weights the facts support today. Decides whether adding money is justified.",
+    "conviction view": "Higher weights for the optimistic cases, each tied to a dated milestone and reverted if the milestone is missed.",
+    "severe bear": "Scenario: the business fails or is badly diluted; most of the investment is lost.",
+    "multibagger": "Scenario: the company becomes the leader of the market it creates; pays at least 3x by 2036.",
+    "drawdown": "Price today vs its highest close in five years. The playbook prefers buying after 30%+ drawdowns.",
+    "weakest factor": "The lowest-scored of the nine quality factors, with the reason it is not higher.",
+    "growth_runway": "How long and how fast it can keep growing.", "durability": "How resilient demand is through cycles and change.",
+    "moat_f": "What stops rivals from taking the profits.", "margins_fcf": "Profitability and cash conversion.",
+    "economic_spread": "Return on capital vs its cost.", "dependencies": "Reliance on few customers, suppliers or regulators.",
+    "capital_allocation": "How management uses the cash: deals, buybacks, reinvestment.",
+    "governance": "Alignment, disclosure and control of the people in charge.", "balance_sheet": "Debt, liquidity and claims ahead of shareholders.",
 }
 
 
@@ -146,7 +167,7 @@ def _num(dc: dict) -> tuple[str, str, str]:
     r5 = dc.get("ret5")
     if r5 is None:
         return "—", "no model run yet", ""
-    lab = {"cio": tip("CIO view"), "unified": tip("your model") if dc.get("label") == "your model" else tip("Expanse-built model"),
+    lab = {"blend": tip("blended return", "blended (You / CIO / Engine)"), "cio": tip("CIO view"), "unified": tip("your model") if dc.get("label") == "your model" else tip("Expanse-built model"),
            "engine": "Expanse engine"}.get(dc.get("view"), esc(dc.get("label")))
     return ui.pc(r5), f"a year over 5 years · {lab}", ui.ret_cls(r5)
 
@@ -306,7 +327,7 @@ def summary_tab(r: dict) -> str | None:
         k.append(f"<div><div class='l'>{tip('long-run return', 'Long-run return')}</div><div class='v {ui.ret_cls(dc['lr'])}'>{ui.pc(dc['lr'])}</div><div class='s'>holding forever</div></div>")
     if q is not None:
         k.append(f"<div><div class='l'>{tip('quality', 'Quality')}</div><div class='v'>{ui.nm(q, 0)}<span class='small mut'>/100</span></div><div class='s'>{tip('confidence', 'confidence')} {esc(conf or '—')}</div></div>")
-    note = f"<div class='small mut' style='margin-top:6px'>{esc(dc['note'])}</div>" if dc.get("note") and dc.get("view") == "cio" else ""
+    note = f"<div class='small mut' style='margin-top:6px'>{esc(dc['note'])}</div>" if dc.get("note") and dc.get("view") in ("cio", "blend") else ""
     fr = I["fresh"]
     fresh = (f"<div class='fresh'>Verdict written {esc(v.get('as_of'))}" + (" · <span class='st'>older than 90 days</span>" if fr.get("stale") else "")
              + (" · <span class='st'>a newer model run exists</span>" if fr.get("behind_run") else "")

@@ -81,7 +81,19 @@ def build_rankings(h: dict) -> dict:
             if Q is None:
                 missing.append(f"{t} (no quality.yaml)")
                 continue
-            row["score"] = ranking_score(cagr, Q)
+            # decision blend (the user 2026-12-22): ranking, next euro and the switch rule use the blended 5y
+            row["owner_5y_eur"] = cagr
+            try:
+                from .blend import blend as _bl
+                u_ = res if res.get("model") == "unified" or "three_way" in res else None
+                e_ = latest_result(t, prefer_unified=False) if u_ else res
+                B = _bl(t, u_, e_ if u_ else res)
+                if B.get("r5") is not None:
+                    row.update(central_5y_eur=B["r5"], long_run_eur=B["lr"], blend_weights=B["weights"], blend_notes=B["notes"],
+                               buy_below=B["buy_below"], model="blend")
+            except Exception as ex:  # noqa: BLE001
+                row["blend_notes"] = [f"blend error: {ex}"]
+            row["score"] = ranking_score(row["central_5y_eur"], Q)
             core.append(row)
     # forced ranking, no ties: score, then P(>15%), then quality, then ticker
     key = lambda r: (-r["score"], -(r["p_gt_15"] or 0), -(r["quality"] or 0), r["ticker"])  # noqa: E731

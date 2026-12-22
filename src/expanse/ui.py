@@ -308,10 +308,11 @@ function onReady(f){let done=false;const go=()=>{if(done)return;done=true;f()};
  if(document.readyState==='complete'){setTimeout(go,0);return}
  window.addEventListener('load',go,{once:true});(function poll(){if(done)return;if(document.readyState==='complete')go();else setTimeout(poll,40)})()}
 /* column chips (show / hide, remembered) + drag-to-reorder rows (remembered) for .colsel tables */
-const COL_DEFAULT_OFF={hold:['Name','the user LR','CIO LR','Model','Price'],wl:['the user LR','CIO LR','Model']};
+const COL_DEFAULT_OFF={hold:['You 5y','CIO 5y','Engine 5y','Beat 15%','Buy below','Price','Value','Confidence','Blend weights','Δ 5y','Contrib 3M'],wl:['the user LR','CIO LR','Model'],
+ hold_r:['You 5y','CIO 5y','Engine 5y','Beat 15%','Buy below','Price','Value','Confidence','Blend weights']};
 function colInit(){document.querySelectorAll('table.colsel').forEach(t=>{const id=t.id;const bar=document.querySelector(`.colbar[data-for="${id}"]`);if(!bar)return;
- const hs=[...t.tHead.rows[0].cells].map(c=>c.textContent.trim());const key='xf-cols-'+location.pathname+'#'+id;
- let off;try{off=JSON.parse(localStorage.getItem(key))}catch(e){off=null}if(!Array.isArray(off))off=COL_DEFAULT_OFF[id]||[];
+ const hs=[...t.tHead.rows[0].cells].map(c=>c.textContent.trim());const key='xf-cols3-'+location.pathname+'#'+id;
+ let off;try{off=JSON.parse(localStorage.getItem(key))}catch(e){off=null}if(!Array.isArray(off))off=(document.body.classList.contains('reader')&&COL_DEFAULT_OFF[id+'_r'])||COL_DEFAULT_OFF[id]||[];
  const apply=()=>{hs.forEach((h,i)=>{const hide=off.includes(h);[...t.rows].forEach(r=>{if(r.cells[i])r.cells[i].style.display=hide?'none':''})});
   bar.innerHTML='<span class="small mut">Columns:</span> '+hs.map((h,i)=>h&&h!=='Ticker'?`<span class="chip ${off.includes(h)?'off':''}" data-i="${i}">${h.replace(/</g,'&lt;')}${off.includes(h)?' +':' ×'}</span>`:'').join('')+
    ` <span class="chip rst" title="reset columns and row order">reset</span> <span class="small mut" style="margin-left:6px">drag rows to reorder</span>`;
@@ -386,7 +387,12 @@ function pxKey(t){return 'xf-px-'+(t||window.DCF_T||location.pathname)}
 function livePrice(R){const sv=localStorage.getItem(pxKey(R.t));const v=parseFloat(sv);return (sv!=null&&!isNaN(v)&&v>0)?v:R.price}
 function recalc(R,px){const V=R.vectors;if(!V)return null;const out={};for(const k in V.cases){const c=V.cases[k];const i5=irrBisect([-px].concat(c.flows5)),i10=irrBisect([-px].concat(c.flows10)),o={cagr_5y_eur:toEur(i5,V.drift),cagr_10y_eur:toEur(i10,V.drift)};out[k]=o}return out}
 function liveRow(el,V,run){if(!V)return;const px=livePrice({price:run,t:el.dataset.t});const rc=recalc({vectors:V,price:run},px);const q=rc['Weighted 25/50/25']||{};const v=parseFloat(el.dataset.val);const u=v/px-1;const cls=x=>x==null?'':(x>=0.15?'g':x<0?'b':'');const scope=el.closest('tr')||el.parentElement;const put=(k,x,txt)=>{scope.querySelectorAll('[data-k='+k+']').forEach(c=>{c.textContent=txt!=null?txt:fmtP(x);if(x!=null&&k!=='px')c.className=(c.className.split(' ').filter(z=>!/^[gb]$/.test(z)).join(' ')+' '+cls(x)).trim()})};put('up',u);put('c5',q.cagr_5y_eur);put('c10',q.cagr_10y_eur);put('px',null,fmtN(px,2))}
-function liveAll(){document.querySelectorAll('[data-live]').forEach(el=>{try{const V=JSON.parse(el.dataset.vec);liveRow(el,V,parseFloat(el.dataset.run))}catch(e){}})}
+/* A test price typed on a DCF page is saved per ticker; it applies on that company page only (shown with a badge there).
+   Portfolio / Watchlist tables always show the run's value (2026-12-22 fix: a stale test price changed a portfolio row). */
+function liveAll(){if(!window.DCF_T&&!document.getElementById('pxIn'))return;
+ document.querySelectorAll('[data-live]').forEach(el=>{try{const V=JSON.parse(el.dataset.vec);liveRow(el,V,parseFloat(el.dataset.run))}catch(e){}});pxBadge()}
+function pxBadge(){const b=document.getElementById('pxBadge');if(!b)return;const sv=localStorage.getItem(pxKey());
+ if(sv){b.innerHTML='at your test price <b>'+sv+'</b> · <a href="#" onclick="localStorage.removeItem(pxKey());location.reload();return false">reset to the run price</a>';b.style.display=''}else{b.style.display='none'}}
 onReady(liveAll);
 function retTable(R,note){if(!R||!R.rows)return '';const cl=x=>x==null?'':(x>=0.15?'g':x<0?'b':'');
  const px0=livePrice(R);const rc=recalc(R,px0);
@@ -483,7 +489,7 @@ onReady(()=>{
  document.querySelectorAll('input.search').forEach(inp=>{const m=(inp.getAttribute('oninput')||'').match(/'([A-Za-z0-9_]+)'[)]/);if(!m)return;const tid=m[1];
   const v=localStorage.getItem('xf-filt-'+location.pathname+'#'+tid);if(v){inp.value=v;filt(inp,tid)}inp.addEventListener('input',()=>filtSave(tid,inp.value))});
  const cb=document.getElementById('bigOnly');if(cb){const k='xf-chk-'+location.pathname;if(localStorage.getItem(k)==='1'){cb.checked=true;cb.onchange()}cb.addEventListener('change',()=>localStorage.setItem(k,cb.checked?'1':'0'))}
- document.querySelectorAll('table.sort').forEach(t=>{const hs=[...t.querySelectorAll('thead th')].map(h=>h.innerText.trim());if(hs.length<5)return;t.classList.add('cards');
+ document.querySelectorAll('table.sort').forEach(t=>{const hs=[...t.querySelectorAll('thead th')].map(h=>h.innerText.trim());if(hs.length<5||t.classList.contains('nocards'))return;t.classList.add('cards');
   t.querySelectorAll('tbody tr').forEach(r=>[...r.cells].forEach((c,i)=>{if(hs[i])c.dataset.l=hs[i]}))});
  const tb=!location.hash&&localStorage.getItem('xf-tab-'+location.pathname);if(tb){const b=document.querySelector(`.tabs button[data-t="${tb}"]`);if(b)b.click()}
  document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>localStorage.setItem('xf-tab-'+location.pathname,b.dataset.t)));
@@ -535,39 +541,58 @@ function cls(x){return x==null?'':(x>=.15?'g':(x>=.10?'w':'b'))}
 function xpGroups(view){const N=XP.names,G={};
  const add=(k,w,n,share)=>{if(!w)return;(G[k]=G[k]||{w:0,names:[]});G[k].w+=w;G[k].names.push({...n,share:share??1})};
  N.forEach(n=>{
-  if(view==='geo'){for(const[k,lab]of Object.entries(XP.regions)){const s=n.geo[k];if(s)add(lab,n.w*s,n,s)}}
-  else if(view==='ccy'){for(const[k,s]of Object.entries(n.ccy||{})){if(s)add(k,n.w*s,n,s)}}
+  if(view==='geo'||view==='ccy'){const src=view==='geo'?Object.fromEntries(Object.entries(XP.regions).map(([k,lab])=>[lab,n.geo[k]])):(n.ccy||{});
+   let tot=0;for(const[k,sh]of Object.entries(src)){if(sh){add(k,n.w*sh,n,sh);tot+=sh}}
+   if(tot<0.9995)add('Unallocated',n.w*(1-tot),n,1-tot)}           /* look-through remainder: shown, never hidden (2026-12-22) */
   else if(view==='top'){add(n.t,n.w,n,1)}
   else add(n[view]||'—',n.w,n,1)});
+ if(view==='top'){const it=Object.entries(G).sort((a,b)=>b[1].w-a[1].w);if(it.length>10){const R={w:0,names:[]};it.slice(10).forEach(([k,g])=>{R.w+=g.w;R.names.push(...g.names);delete G[k]});G[`Rest (${R.names.length} names)`]=R}}
  if(XPSEL&&view==='group'){const sub={};(G[XPSEL]||{names:[]}).names.forEach(n=>{(sub[n.sector]=sub[n.sector]||{w:0,names:[]});sub[n.sector].w+=n.w;sub[n.sector].names.push(n)});return sub}
  return G}
 function wavg(names,key){let s=0,w=0;names.forEach(n=>{const x=n[key];if(x!=null){const ww=n.w*(n.share||1);s+=ww*x;w+=ww}});return w?s/w:null}
-function xpRender(){const G=xpGroups(XPV);const items=Object.entries(G).sort((a,b)=>b[1].w-a[1].w);const tot=items.reduce((s,[,g])=>s+g.w,0)||1;
- const svg=document.getElementById('xpPie');let a0=-Math.PI/2,h='';const R=146,r=86,c=150;
+let XPHI=null;
+function xpRender(){const G=xpGroups(XPV);const items=Object.entries(G).sort((a,b)=>(a[0]==='Unallocated')-(b[0]==='Unallocated')||b[1].w-a[1].w);const tot=items.reduce((s,[,g])=>s+g.w,0)||1;
+ const svg=document.getElementById('xpPie');let a0=-Math.PI/2,h='';const R=146,r=92,c=150;
+ const col=(k,i)=>k==='Unallocated'?'#4a5568':PAL[i%PAL.length];
  items.forEach(([k,g],i)=>{const a1=a0+2*Math.PI*g.w/tot,lg=(a1-a0)>Math.PI?1:0;let x1=c+R*Math.cos(a0),y1=c+R*Math.sin(a0),x2=c+R*Math.cos(a1),y2=c+R*Math.sin(a1);
   if(g.w/tot>.9999){x2-=.01}
   const x3=c+r*Math.cos(a1),y3=c+r*Math.sin(a1),x4=c+r*Math.cos(a0),y4=c+r*Math.sin(a0);
-  h+=`<path d="M${x1},${y1} A${R},${R} 0 ${lg} 1 ${x2},${y2} L${x3},${y3} A${r},${r} 0 ${lg} 0 ${x4},${y4} Z" fill="${PAL[i%PAL.length]}" data-k="${k}"></path>`;a0=a1});
- const head=XPSEL&&XPV==='group'?XPSEL:({group:'Sector group',geo:'Geography',country:'Country',listing:'Listing',ccy:'Currency',driver:'Driver',top:'Top positions'})[XPV];
- h+=`<text x="150" y="146" text-anchor="middle" fill="var(--fg)" font-size="14" font-weight="700">${head.length>18?head.slice(0,17)+'…':head}</text><text x="150" y="166" text-anchor="middle" fill="var(--mut)" font-size="12">${items.length} groups · ${pc1(tot)}</text>`;
+  h+=`<path d="M${x1},${y1} A${R},${R} 0 ${lg} 1 ${x2},${y2} L${x3},${y3} A${r},${r} 0 ${lg} 0 ${x4},${y4} Z" fill="${col(k,i)}" data-k="${k}" style="cursor:pointer;opacity:${XPHI&&XPHI!==k?.3:1}"></path>`;a0=a1});
+ const vlab=({group:'Sector group',geo:'Geography (revenue)',country:'Country of origin',listing:'Listing',ccy:'Revenue currency',driver:'Economic driver',top:'Top positions'})[XPV];
+ const sel=XPHI&&G[XPHI];const head=sel?XPHI:(XPSEL&&XPV==='group'?XPSEL:vlab);
+ h+=`<text x="150" y="146" text-anchor="middle" fill="var(--fg)" font-size="${sel?20:14}" font-weight="700">${sel?pc1(sel.w):(head.length>20?head.slice(0,19)+'…':head)}</text>`
+  +`<text x="150" y="166" text-anchor="middle" fill="var(--mut)" font-size="11.5">${sel?(head.length>24?head.slice(0,23)+'…':head):items.length+' groups · '+pc1(tot)}</text>`;
  svg.innerHTML=h;
  svg.querySelectorAll('path').forEach(p=>{p.onmousemove=e=>tip(e,p.dataset.k,G[p.dataset.k],tot);p.onmouseleave=()=>tipHide();p.onclick=()=>xpPick(p.dataset.k,G)});
- const t=document.getElementById('xpTable');t.innerHTML='<tr><th>Group</th><th class="n">Weight</th><th class="n">the user 5y</th><th class="n">CIO 5y</th><th class="n">Engine 5y</th><th class="n">Q</th><th class="n">#</th></tr>'+
-  items.map(([k,g],i)=>{const d=wavg(g.names,'d5'),cc=wavg(g.names,'c5'),e=wavg(g.names,'e5'),q=wavg(g.names,'q');
-   return `<tr data-k="${k}"><td><span class="sw" style="background:${PAL[i%PAL.length]}"></span>${k}</td><td class="n">${pc1(g.w)}</td><td class="n ${cls(d)}">${pc1(d)}</td><td class="n ${cls(cc)}">${pc1(cc)}</td><td class="n ${cls(e)}">${pc1(e)}</td><td class="n">${q==null?'—':q.toFixed(0)}</td><td class="n">${g.names.length}</td></tr>`}).join('');
+ const t=document.getElementById('xpTable');t.innerHTML='<tr><th>Group</th><th class="n">Weight</th><th class="n">#</th><th>Names</th></tr>'+
+  items.map(([k,g],i)=>{const ns=[...g.names].sort((a,b)=>b.w*(b.share||1)-a.w*(a.share||1)).map(n=>n.t);
+   return `<tr data-k="${k}" class="${XPHI===k?'sel':''}" style="cursor:pointer"><td><span class="sw" style="background:${col(k,i)}"></span>${k}</td><td class="n"><b>${pc1(g.w)}</b></td><td class="n">${g.names.length}</td><td class="small mut">${k==='Unallocated'?'look-through remainder (no geography data, or regions not disclosed)':ns.slice(0,8).join(', ')+(ns.length>8?' …':'')}</td></tr>`}).join('')
+  +`<tr><td class="small mut">Total</td><td class="n small mut">${pc1(tot)}</td><td></td><td></td></tr>`;
  t.querySelectorAll('tr[data-k]').forEach(tr=>tr.onclick=()=>xpPick(tr.dataset.k,G));
- document.getElementById('xpCrumb').innerHTML=XPSEL&&XPV==='group'?`<a href="#" onclick="XPSEL=null;xpRender();return false">← all sector groups</a>`:'';
+ document.getElementById('xpCrumb').innerHTML=(XPSEL&&XPV==='group'?`<a href="#" onclick="XPSEL=null;XPHI=null;xpRender();clearHold();return false">← all sector groups</a> `:'')
+  +(XPHI?`<span>Showing <b>${XPHI}</b> · ${(G[XPHI]||{names:[]}).names.length} holdings · <a href="#" onclick="xpReset();return false">Reset</a></span>`:'');
  xpFactors()}
-function xpPick(k,G){if(XPV==='group'&&!XPSEL){const g=G[k];XPSEL=k;xpRender();xpPanel(k,g);xpFilter(k,g);return}
- xpPanel(k,G[k]);document.querySelectorAll('#xpTable tr').forEach(tr=>tr.classList.toggle('sel',tr.dataset.k===k));
- xpFilter(k,G[k])}
-function xpFilter(k,g){const tb=document.querySelector('#hold tbody');if(tb){const set=new Set((g||{names:[]}).names.map(n=>n.t));tb.querySelectorAll('tr').forEach(r=>{const tk=r.cells[0].innerText.trim();r.style.display=set.has(tk)?'':'none'});
-  document.getElementById('holdFilt').innerHTML=`filtered: <b>${k}</b> <a href="#" onclick="clearHold();return false">clear</a>`}}
-function clearHold(){document.querySelectorAll('#hold tbody tr').forEach(r=>r.style.display='');document.getElementById('holdFilt').innerHTML=''}
+function xpReset(){XPHI=null;XPSEL=null;xpRender();clearHold();document.getElementById('xpPanel').innerHTML='<div class="mut small">Select a slice to see the names inside.</div>'}
+function xpPick(k,G){if(XPHI===k){xpReset();return}
+ if(XPV==='group'&&!XPSEL){const g=G[k];XPSEL=k;XPHI=null;xpRender();xpPanel(k,g);xpFilter(k,g);return}
+ XPHI=k;xpRender();xpPanel(k,G[k]);xpFilter(k,G[k])}
+function xpFilter(k,g){const tb=document.querySelector('#hold tbody');if(tb){const set=new Set((g||{names:[]}).names.map(n=>n.t));
+  if(!set.size){clearHold();return}
+  tb.querySelectorAll('tr').forEach(r=>{const tk=r.cells[0].innerText.trim().split(/\\s/)[0];r.style.display=set.has(tk)?'':'none'});
+  document.getElementById('holdFilt').innerHTML=`filtered: <b>${k}</b> <a href="#" onclick="xpReset();return false">reset</a>`}}
+function holdSleeve(k,b){document.querySelectorAll('#holdSl .seg').forEach(x=>x.classList.toggle('on',x===b));
+ document.querySelectorAll('#hold tbody tr').forEach(r=>{r.dataset.slh=(k==='all'||r.dataset.sl===k)?'':'1';r.style.display=r.dataset.slh?'none':''})}
+function holdSort(k){const tb=document.querySelector('#hold tbody');if(!tb)return;const rs=[...tb.rows];
+ const col=h=>[...document.querySelectorAll('#hold thead th')].findIndex(x=>x.textContent.trim()===h);
+ const num=(r,i)=>{const v=r.cells[i]&&r.cells[i].dataset.v;return v===undefined||v===''?-1e9:parseFloat(v)};
+ let f;if(k==='w'){const i=col('Weight');f=r=>-num(r,i)}else if(k==='q'){const i=col('Quality');f=r=>-num(r,i)}
+ else if(k==='sp'){f=r=>-parseFloat(r.dataset.sp||-1)}else if(k==='gap'){f=r=>parseFloat(r.dataset.gap||99)}else{const i=col('Blended 5y');f=r=>-num(r,i)}
+ rs.sort((a,b)=>f(a)-f(b)).forEach(r=>tb.appendChild(r))}
+function clearHold(){document.querySelectorAll('#hold tbody tr').forEach(r=>r.style.display='');const f=document.getElementById('holdFilt');if(f)f.innerHTML=''}
 function xpPanel(k,g){if(!g)return;const ns=[...g.names].sort((a,b)=>b.w*(b.share||1)-a.w*(a.share||1));
- document.getElementById('xpPanel').innerHTML=`<b>${k}</b> <span class="mut small">${pc1(ns.reduce((s,n)=>s+n.w*(n.share||1),0))} of portfolio</span><table class="small" style="margin-top:6px"><tr><th>Name</th><th class="n">Wt in group</th><th class="n">the user 5y</th><th class="n">CIO 5y</th><th class="n">Q</th></tr>`+
-  ns.map(n=>`<tr><td><a href="c/${n.t}.html">${n.t}</a> <span class="mut">${(n.n||'').slice(0,22)}</span></td><td class="n">${pc1(n.w*(n.share||1))}${(n.share||1)<1?` <span class="mut">(${Math.round(n.share*100)}%)</span>`:''}</td><td class="n ${cls(n.d5)}">${pc1(n.d5)}</td><td class="n ${cls(n.c5)}">${pc1(n.c5)}</td><td class="n">${n.q==null?'—':n.q.toFixed(0)}</td></tr>`).join('')+'</table>'}
-function xpView(v,b){XPV=v;XPSEL=null;document.querySelectorAll('.seg').forEach(x=>x.classList.toggle('on',x===b));xpRender();
+ document.getElementById('xpPanel').innerHTML=`<b>${k}</b> <span class="mut small">${pc1(ns.reduce((s,n)=>s+n.w*(n.share||1),0))} of portfolio</span><table class="small" style="margin-top:6px"><tr><th>Name</th><th class="n">Wt in group</th><th class="n">You 5y</th><th class="n">CIO 5y</th><th class="n">Q</th></tr>`+
+  ns.map(n=>`<tr><td><a href="c/${n.t}.html">${n.t}</a> <span class="mut">${(n.n||'').slice(0,22)}</span></td><td class="n">${pc1(n.w*(n.share||1))}${(n.share||1)<1?` <span class="mut">(${Math.round(n.share*100)}%)</span>`:''}</td><td class="n">${pc1(n.d5)}</td><td class="n">${pc1(n.c5)}</td><td class="n">${n.q==null?'—':n.q.toFixed(0)}</td></tr>`).join('')+'</table>'}
+function xpView(v,b){XPV=v;XPSEL=null;XPHI=null;document.querySelectorAll('.segs .seg').forEach(x=>x.classList.toggle('on',x===b));xpRender();
  document.getElementById('xpPanel').innerHTML='<div class="mut small">Select a slice to see the names inside.</div>';clearHold()}
 function xpConc(){const w=XP.names.map(n=>n.w).sort((a,b)=>b-a),s=w.reduce((a,b)=>a+b,0)||1,top=k=>w.slice(0,k).reduce((a,b)=>a+b,0)/s,hhi=w.reduce((a,x)=>a+(x/s)**2,0);
  return `<div class="small" style="margin-bottom:8px">Concentration: top-5 <b>${pc1(top(5))}</b> · top-10 <b>${pc1(top(10))}</b> · effective # names <b>${(1/hhi).toFixed(1)}</b> of ${w.length}</div>`}
@@ -599,12 +624,12 @@ function refreshCmd(v){return v.split(/\\s+/).filter(Boolean).map(t=>'uv run exp
 function fill(t){const T=document.getElementById('ddt').value.trim(),N=document.getElementById('ddn').value.trim();
 return t.replace('{REFRESH}',refreshCmd(T)).replace('{T1}',T.split(/\\s+/)[0]||'TICKER').replace('{T}',T||'TICKER').replace('{N}',N).trim()}
 function renderTpl(){document.querySelectorAll('.tpl').forEach(c=>c.innerText=fill(c.dataset.t))}
-function filt(inp,tid){const q=inp.value.toLowerCase();document.querySelectorAll('#'+tid+' tbody tr').forEach(r=>r.style.display=r.innerText.toLowerCase().includes(q)?'':'none')}
+function filt(inp,tid){const q=inp.value.toLowerCase();document.querySelectorAll('#'+tid+' tbody tr').forEach(r=>r.style.display=(!r.dataset.slh&&r.innerText.toLowerCase().includes(q))?'':'none')}
 """
 JS += _TIPJS
 
 NAV_GROUPS = [
-    ("Portfolio", [("index.html", "Dashboard", "▦"), ("speculative.html", "Speculative", "◈"), ("holdings.html", "Edit holdings", "✎"),
+    ("Portfolio", [("index.html", "Portfolio", "▦"), ("speculative.html", "Speculative", "◈"), ("holdings.html", "Edit holdings", "✎"),
                    ("builds.html", "Builds", "⧉"), ("perf.html", "Performance", "↗"), ("stress.html", "Stress", "⚡")]),
     ("Analysis", [("models.html", "DCF models", "∑"), ("quality.html", "Quality", "★"), ("watchlist.html", "Watchlist", "◎"), ("fit.html", "Fit", "⊕")]),
     ("Research", [("corner.html", "Portfolio Corner", "✉"), ("news.html", "News", "☰"), ("monitors.html", "Monitors", "◉"), ("changes.html", "Changes", "Δ"),
@@ -617,7 +642,7 @@ READER_BANNER = ""
 READER = False            # True while building the read-only Reader edition (expanse reader)
 READER_XLSX = "xlsx"      # Reader: Excel folder, a random name per build (xlsx/<token>), linked only from encrypted pages
 READER_GROUPS = [
-    ("Portfolio", [("index.html", "Dashboard", "▦"), ("speculative.html", "Speculative", "◈"), ("builds.html", "Reference builds", "⧉"),
+    ("Portfolio", [("index.html", "Portfolio", "▦"), ("speculative.html", "Speculative", "◈"), ("builds.html", "Reference builds", "⧉"),
                    ("perf.html", "Performance", "↗"), ("stress.html", "Stress", "⚡")]),
     ("Analysis", [("models.html", "DCF models", "∑"), ("quality.html", "Quality", "★"), ("watchlist.html", "Watchlist", "◎")]),
     ("About", [("framework.html", "Investing framework", "§"), ("kit.html", "Build your own", "🧭"), ("guide.html", "Navigator guide", "?"),
@@ -625,8 +650,8 @@ READER_GROUPS = [
 ]
 NAV_MORE: list = []
 # phone bottom tab bar (≤760px; replaces the ☰ button). The last tab opens the full menu (every page, Log out).
-TABS_PRIVATE = [("index.html", "Home", "▦"), ("speculative.html", "Specul.", "◈"), ("watchlist.html", "Watch", "◎"), ("monitors.html", "Monitors", "◉")]
-TABS_READER = [("index.html", "Home", "▦"), ("speculative.html", "Specul.", "◈"), ("watchlist.html", "Watch", "◎"), ("models.html", "Models", "∑"),
+TABS_PRIVATE = [("index.html", "Portfolio", "▦"), ("speculative.html", "Specul.", "◈"), ("watchlist.html", "Watch", "◎"), ("monitors.html", "Monitors", "◉")]
+TABS_READER = [("index.html", "Portfolio", "▦"), ("speculative.html", "Specul.", "◈"), ("watchlist.html", "Watch", "◎"), ("models.html", "Models", "∑"),
                ("quality.html", "Quality", "★")]       # You 2026-12-21: Watch added, Models and Quality kept (6 tabs incl. Menu)
 
 
@@ -797,6 +822,16 @@ def views(u: dict | None, e: dict | None) -> dict:
                        p15=(e.get("monte_carlo") or {}).get("p_gt_hurdle_5y"), bz15=(e.get("buyzone") or {}).get("price_for_15pct"),
                        conf=(e.get("confidence") or {}).get("final"), model="engine", price=(e.get("market") or {}).get("price"),
                        ccy=(e.get("market") or {}).get("currency"), q=e.get("quality_score"), flags=e.get("flags") or [])
+    # decision blend (the user 2026-12-22): the decision return for core / satellite names; views stay separate
+    out.update(b5=None, bLR=None, bbz=None, bw={}, bnotes=[])
+    t_ = ((u or {}).get("ticker") or (e or {}).get("ticker"))
+    if t_ and (u or e):
+        try:
+            from .blend import blend as _bl
+            B = _bl(t_, u, e)
+            out.update(b5=B["r5"], bLR=B["lr"], bbz=B["buy_below"], bw=B["weights"], bnotes=B["notes"], bviews=B["views"])
+        except Exception as ex:  # noqa: BLE001
+            out["bnotes"] = [f"blend error: {type(ex).__name__}: {ex}"]
     return out
 
 
@@ -925,62 +960,308 @@ def _sug_badge(r: dict) -> str:
     return out
 
 
+_HOLD_CTX: dict = {}
+
+
+def _hold_ctx() -> dict:
+    """Per-build context for the holdings table: next results dates, 3M contribution, thresholds (cached per build)."""
+    if _HOLD_CTX:
+        return _HOLD_CTX
+    from .extras import next_dates
+    try:
+        _HOLD_CTX["nd"] = next_dates()
+    except Exception:  # noqa: BLE001
+        _HOLD_CTX["nd"] = {}
+    try:
+        _HOLD_CTX["contrib"] = (json.loads((root() / "portfolio" / "perf.json").read_text()).get("contrib") or {}).get("3M") or {}
+    except Exception:  # noqa: BLE001
+        _HOLD_CTX["contrib"] = {}
+    from .analytics import thresholds
+    _HOLD_CTX["th"] = thresholds()
+    return _HOLD_CTX
+
+
+def hold_info(r: dict) -> dict:
+    """Verdict, gap to buy-below, next results, thesis tests and Δ5y for one row (your model = the decision model)."""
+    from . import verdict as V
+    t, v = r["ticker"], r["views"]
+    ctx = _hold_ctx()
+    r5 = v.get("b5") if v.get("b5") is not None else (v.get("user5") if v.get("user5") is not None else v.get("eng5"))
+    bz = v.get("bbz") if v.get("b5") is not None else v.get("bz15")
+    dc = {"ret5": r5, "price": v.get("price"), "buy_below": bz}
+    st, why = V.derived_status(t, r, dc, ctx["th"]["low_line"], ctx["th"]["hurdle"]) if company_dir(t).exists() else ("hold", "no research folder")
+    gap = (v["price"] / bz - 1) if v.get("price") and bz else None
+    p5, pd_ = V.prev_ret5(t) if company_dir(t).exists() else (None, None)
+    return {"status": st, "why": why, "gap": gap, "next": ctx["nd"].get(t), "mh": V.monitor_health(t) if company_dir(t).exists() else {"status": "none", "names": []},
+            "d5": (v["user5"] - p5) if (v.get("user5") is not None and p5 is not None) else None, "prev_date": pd_,
+            "contrib": ctx["contrib"].get(t)}
+
+
+def _vchip(st: str, why: str = "") -> str:
+    from .verdict import STATUS
+    lab, cls, desc = STATUS.get(st, (st, "", ""))
+    lab = "Review" if st == "trim" else lab
+    return f"<span class='vst {cls}' title='{esc((why + ' · ' if why else '') + desc)}'>{esc(lab)}</span>"
+
+
+def _mdot(mh: dict) -> str:
+    s = mh.get("status")
+    if s in (None, "none"):
+        return "<td class='mut' data-v='9'>—</td>"
+    cls, lab, o = {"broken": ("b", "break signal", 0), "watch": ("w", "watch", 1), "ok": ("g", "on track", 2)}[s]
+    tipx = f"{lab}: " + ", ".join(mh.get("names") or []) if mh.get("names") else lab
+    return f"<td data-v='{o}' title='{esc(tipx)}'><span class='{cls}'>●</span> <span class='small mut'>{esc(lab)}</span></td>"
+
+
+SHORT_SECTOR = {"Semiconductor equipment": "Semicap", "Electronic components": "Components", "Public safety technology": "Public safety",
+                "Specialist distribution": "Distribution", "Medtech & life science": "Medtech", "Industrial technology": "Industrial tech",
+                "Life-science tools": "Life-sci tools", "Infrastructure software": "Infra software", "E-commerce & fintech": "E-comm / fintech",
+                "Internet retail & cloud": "Retail / cloud", "Industrial serial acquirer": "Serial acquirer", "Interactive media": "Internet media"}
+
+
+def _xcell(val_html: str, cls: str = "", dv=None, extra: str = "", hm: bool = False) -> str:
+    """Neutral cell; `cls` x-g / x-w / x-b only when an exception threshold is crossed."""
+    return (f"<td class='n{' ' + cls if cls else ''}{' hm' if hm else ''}'" + (f" data-v='{dv}'" if dv is not None else "") + f"{extra}>{val_html}</td>")
+
+
+def _gap_words(gap) -> str:
+    if gap is None:
+        return "—"
+    if abs(gap) < 0.005:
+        return "at buy price"
+    return f"{abs(gap) * 100:.0f}% {'below' if gap < 0 else 'above'}"
+
+
+def _qband(q) -> str:
+    if q is None:
+        return "—"
+    band = "compounder" if q >= 80 else ("solid" if q >= 70 else "weaker")
+    cls = " x-w" if q < 60 else ""
+    return f"<span class='qb{cls}'>{q:.0f}</span> <span class='small mut'>{band}</span>"
+
+
+def _date_y(d: str | None) -> str:
+    try:
+        x = dt.date.fromisoformat(str(d)[:10])
+        return x.strftime("%-d %b %Y")
+    except Exception:  # noqa: BLE001
+        return "—"
+
+
+def _tests_cell(mh: dict) -> str:
+    tcls = {"broken": "x-b", "watch": "x-w"}.get(mh.get("status"), "")
+    if mh.get("status") == "broken":
+        tst = f"break · {mh.get('n_break')}<div class='tnames'>{esc(', '.join(mh.get('names') or []))}</div>"
+    elif mh.get("status") == "watch":
+        tst = f"watch · {mh.get('n_watch')}<div class='tnames'>{esc(', '.join(mh.get('names') or []))}</div>"
+    else:
+        tst = ""
+    return f"<td class='small hm {tcls}' data-v='{ {'broken': 0, 'watch': 1, 'ok': 2}.get(mh.get('status'), 9)}'>{tst}</td>"
+
+
+def _hold_cell(r: dict) -> str:
+    t = r["ticker"]
+    link = f"<a href='c/{t}.html'><b>{esc(t)}</b></a>" if company_dir(t).exists() else f"<b>{esc(t)}</b>"
+    sec = SHORT_SECTOR.get(r.get("sector") or "", r.get("sector") or "")
+    return (f"<td data-v='{esc(t)}'>{link} <span class='small mut'>{esc(r.get('sleeve'))}</span>"
+            f"<div class='small mut hm'><span class='stag'>{esc(sec)}</span> {esc(r.get('name'))}</div></td>")
+
+
+def hold_table(rows: list[dict], tid: str = "hold") -> str:
+    """Core + satellite holdings (Portfolio page, 2026-12-22): the blended 5y is the decision number (ranking basis),
+    the three views as a band, exception-only colour, verdict blank for hold. 10 columns by default; the rest in chips.
+    Speculative names are in their own table (spec_table)."""
+    from .analytics import thresholds
+    th = thresholds()
+    priv = not READER
+    rows = [r for r in rows if r.get("sleeve") != "speculative"]
+    T = lambda lab, tip, n=True, hm=False: f"<th class='{'n' if n else ''}{' hm' if hm else ''}' title='{esc(tip)}'>{lab}</th>"  # noqa: E731
+    head = ("<tr><th>Holding</th>" + T("Weight", "share of the portfolio today (drifted with prices)")
+            + T("Quality", "quality score 0-100 (the business, not the price): 80+ compounder, 70-79 solid, under 70 weaker; amber under 60", True, True)
+            + T("Blended 5y", "the decision number: You 40 / CIO 40 / Engine 20 (80/20 with one decision model), confidence-weighted; yearly return over 5 years in EUR. The ranking uses it")
+            + T("Model spread", "the three views on one line: blue You, purple CIO view, grey engine; tick = 15% hurdle. Amber = CIO and You differ by 5 points or more", False, True)
+            + T("Long-run", "blended yearly return holding forever if the company delivers the models' cash flows (EUR)", True, True)
+            + T("Price vs buy price", "today's price vs the price at which the blended return reaches 15% a year over 5 years")
+            + T("Verdict", "blank = hold. Add = price at or below the buy price; Review = blended 5y under 10%; Thesis break", False)
+            + T("Next results", "next scheduled results date (third-party calendar)", False, True)
+            + T("Tests", "thesis tests written in advance: blank = on track; amber = watch (names shown); red = break signal", False, True)
+            + T("You 5y", "your own model, today's facts") + T("CIO 5y", "your model with every CIO proposal applied")
+            + T("Engine 5y", "independent Expanse model: a cross-check") + T("Beat 15%", "chance your 5-year return beats 15% (simulation over the user's cases)")
+            + T("Buy below", "price at which the blended return reaches 15% a year, trading currency") + T("Price", "latest close, trading currency")
+            + T("Value", "your model value per share, trading currency") + T("Confidence", "how much to trust the model (evidence, disclosure, forecastability)", False)
+            + T("Blend weights", "effective weights You / CIO / Engine after confidence (and any ruled exclusion)", False)
+            + (T("Δ 5y", "change in You 5y since the previous model run") + T("Contrib 3M", "contribution to the portfolio return over 3 months (EUR, approximate)") if priv else "")
+            + "</tr>")
+    body = []
+    for r in rows:
+        v, t = r["views"], r["ticker"]
+        ccy = v.get("ccy") or ""
+        I = hold_info(r)
+        w = _xcell(pc(r.get("weight")), dv=r.get("weight") or 0)
+        q = f"<td class='n hm' data-v='{v.get('q') or 0}'>{_qband(v.get('q'))}</td>"
+        nd = I.get("next")
+        ndc = (f"<td class='small hm' data-v='{esc(nd)}'>{_date_y(nd)}</td>" if nd else "<td class='mut hm' data-v='9999'>—</td>")
+        tests = _tests_cell(I["mh"])
+        n5 = v.get("user5")
+        c5 = v.get("cio5") if v.get("has_cio") else n5
+        e5 = v.get("eng5")
+        b5 = v.get("b5") if v.get("b5") is not None else n5
+        blr = v.get("bLR") if v.get("bLR") is not None else v.get("userLR")
+        bw = v.get("bw") or {}
+        wtxt = "/".join(f"{100 * bw.get(k, 0):.0f}" for k in (("decision", "engine") if "decision" in bw else ("owner", "cio", "engine")))
+        notes = "; ".join(v.get("bnotes") or [])
+        detail = (_xcell(pc(n5), dv=n5 if n5 is not None else -9) + _xcell(pc(c5), dv=c5 if c5 is not None else -9)
+                  + _xcell(pc(e5), dv=e5 if e5 is not None else -9) + _xcell(pc(v.get("p15"), 0), dv=v.get("p15") or 0)
+                  + _xcell(f"{nm(v.get('bbz'), 1)} <span class='small mut'>{esc(ccy)}</span>" if v.get("bbz") else "—", dv=v.get("bbz") or 0)
+                  + _xcell(f"{nm(v.get('price'), 2)} <span class='small mut'>{esc(ccy)}</span>", dv=v.get("price") or 0)
+                  + _xcell(f"{nm(v.get('value'), 1)} <span class='small mut'>{esc(ccy)}</span>" if v.get("value") else "—", dv=v.get("value") or 0)
+                  + f"<td class='small'>{esc(v.get('conf') or '—')}</td><td class='small' title='{esc(notes)}'>{esc(wtxt)}{' *' if notes else ''}</td>")
+        pv = ""
+        if priv:
+            d5 = I.get("d5")
+            pv = (_xcell(pc(d5, 1, True), dv=d5 or 0, extra=f" title='vs run of {esc(I.get('prev_date'))}'")
+                  + _xcell(pc(I.get("contrib"), 2, True), dv=I.get("contrib") or 0))
+        dis = n5 is not None and c5 is not None and abs(c5 - n5) >= 0.05
+        vals = [x for x in (n5, c5, e5) if x is not None]
+        sp = (max(vals) - min(vals)) if vals else -1
+        band = view_band(n5, c5, e5, flag=dis, title=f"You {pc(n5)} · CIO {pc(c5)} · Engine {pc(e5)} · blended {pc(b5)} (weights {wtxt})"
+                         + (f" · {notes}" if notes else "") + (" — CIO and You differ by 5+ pts" if dis else ""))
+        gap = I.get("gap")
+        st = I["status"]
+        gcls = "x-g" if (gap is not None and gap <= 0) else ""
+        bcls = "x-b" if b5 is not None and b5 < th["low_line"] else ""
+        vch = _vchip(st, I["why"]) if st in ("add", "trim", "broken", "wrong_price") else ""
+        body.append(f"<tr data-sl='{esc(r.get('sleeve'))}' data-sp='{sp:.4f}' data-gap='{gap if gap is not None else 99}'>{_hold_cell(r)}{w}{q}"
+                    + _xcell(f"<b>{pc(b5)}</b>", bcls, dv=b5 if b5 is not None else -9, extra=f" title='{esc(notes)}'" if notes else "")
+                    + f"<td class='hm' data-v='{sp:.4f}'>{band}</td>"
+                    + _xcell(pc(blr), dv=blr or 0, hm=True)
+                    + _xcell(_gap_words(gap), gcls, dv=gap if gap is not None else 99)
+                    + f"<td data-v='{esc(st)}'>{vch}</td>{ndc}{tests}{detail}{pv}</tr>")
+    return (f"<div class='colbar' data-for='{tid}'></div>"
+            f"<div class='tw'><table class='sort colsel hold nocards' id='{tid}'><thead>{head}</thead><tbody>{''.join(body)}</tbody></table></div>")
+
+
+def spec_table(rows: list[dict], tid: str = "spec") -> str:
+    """Speculative holdings in their own table: scenario model, no DCF headline (Portfolio page, 2026-12-22)."""
+    from .outcomes import latest as _ol
+    from .playbook import next_milestone
+    rows = [r for r in rows if r.get("sleeve") == "speculative"]
+    if not rows:
+        return ""
+    head = ("<tr><th>Holding</th><th class='n'>Weight</th><th class='n hm'>Quality</th>"
+            "<th class='n' title='expected value in 2036 ÷ today\\'s price, evidence view (decides adds)'>Evidence payoff</th>"
+            "<th class='n' title='probability-weighted return a year over 10 years, evidence view (EUR)'>10y a year</th>"
+            "<th class='n hm' title='best scenario: labelled multibagger only if it pays at least 3x'>Top case</th>"
+            "<th class='hm'>Next milestone</th><th>Thesis</th><th class='hm'>Tests</th></tr>")
+    body = []
+    for r in sorted(rows, key=lambda r: -float(r.get("weight") or 0)):
+        t = r["ticker"]
+        x = _ol(t) or {}
+        I = hold_info(r)
+        m = next_milestone(x) if x else None
+        ms = (f"<b>{_date_y(m['by'])}</b> <span class='mut'>{esc(m.get('id') or '')}</span>" if m and m.get("by") else ("all met" if m else "none set"))
+        th_ = x.get("thesis_health")
+        thc = {"broken": "x-b", "strained": "x-w", "watch": "x-w"}.get(th_, "")
+        em = x.get("expected_payoff")
+        body.append(f"<tr>{_hold_cell(r)}{_xcell(pc(r.get('weight')), dv=r.get('weight') or 0)}"
+                    f"<td class='n hm' data-v='{r['views'].get('q') or 0}'>{_qband(r['views'].get('q'))}</td>"
+                    + _xcell(f"<b>{nm(em, 2)}×</b>" if em is not None else "—", dv=em or 0)
+                    + _xcell(pc(x.get("cagr_10y_eur")), dv=x.get("cagr_10y_eur") if x.get("cagr_10y_eur") is not None else -9)
+                    + _xcell(f"{esc((x.get('labels') or {}).get('multibagger') or 'Top case')} {nm(x.get('multibagger_payoff'), 2)}×" if x else "—",
+                             dv=x.get("multibagger_payoff") or 0, hm=True)
+                    + f"<td class='small hm' data-v='{esc((m or {}).get('by') or '9999')}'>{ms}</td>"
+                    + f"<td class='small {thc}'>{esc(th_ or '—')}</td>{_tests_cell(I['mh'])}</tr>")
+    return (f"<h2 style='margin-top:18px'>Speculative holdings <span class='small mut'>scenario model, not the DCF · "
+            f"<a href='speculative.html'>milestones and detail</a></span></h2>"
+            f"<div class='tw'><table class='sort hold nocards' id='{tid}'><thead>{head}</thead><tbody>{''.join(body)}</tbody></table></div>")
+
+
 def rank_table(rows: list[dict], tid: str, held: bool) -> str:
-    rk_map = {}
-    T = lambda lab, tip, n=True: f"<th{' class=n' if n else ''} title='{tip}'>{lab}</th>"  # noqa: E731
-    head = ("<tr><th>Ticker</th><th>Name</th>" + T("Sleeve", "core / satellite / speculative: decides sizing and funding order", False)
+    T = lambda lab, tip, n=True: f"<th{' class=n' if n else ''} title='{esc(tip)}'>{lab}</th>"  # noqa: E731
+    hx = held                                   # holdings-only columns (verdict, gap, results, tests, Δ, contribution)
+    priv = held and not READER
+    head = ("<tr><th>Ticker</th><th>Name</th>"
+            + (T("Verdict", "Hold / Add / Good business wrong price / Review (5y under 10%) / Thesis broken / Speculative: written verdict if any, else from the model and the thesis tests", False) if hx else "")
+            + T("Sleeve", "core / satellite / speculative: decides sizing and funding order", False)
             + (T("Weight", "share of the portfolio today (snapshot drifted with prices)") if held else "")
-            + T("Sector", "sector; pills flag a sleeve-rule mismatch or a size alert", False)
+            + T("Sector", "sector" + ("; pills flag a sleeve-rule mismatch or a size alert" if not READER else ""), False)
             + T("Q", "quality score 0-100 from the 9-factor framework (business quality, not price)")
-            + T("Price", "latest close, trading currency") + T("Value", "model value per share (your model, 25/50/25 scenarios)")
+            + T("Price", "latest close, in the trading currency shown") + T("Value", "model value per share (your model, 25/50/25 scenarios), trading currency")
             + T("Upside", "model value ÷ price − 1")
             + T("You 5y", "yearly return over 5 years from your model, if the price reaches the model value by year 5 (EUR). Ranking uses this")
-            + T("You LR", "long-run: yearly return holding forever if the company delivers exactly your model (EUR)")
-            + T("CIO 5y", "your model with every CIO proposal applied; = means the CIO agrees with your model")
+            + (T("Δ 5y", "change in the 5y return since the previous model run (price moves and new facts)") if priv else "")
+            + T("You LR", "long-run: yearly return holding forever if the company delivers exactly the model (EUR)")
+            + T("CIO 5y", "your model with every CIO proposal applied; = means the CIO agrees")
             + T("CIO LR", "long-run return of the CIO view")
-            + T("Engine 5y", "independent Expanse model (different structure, exit multiple)")
-            + T("Beat 15%", "chance the 5-year return beats the 15% hurdle (Monte Carlo over your cases)")
-            + T("Buy below", "price below which your model returns 15% a year over 5 years")
+            + T("Engine 5y", "independent Expanse model (different structure, exit multiple): a cross-check")
+            + T("Beat 15%", "chance the 5-year return beats the 15% hurdle (simulation over the model's cases)")
+            + T("Buy below", "price below which your model returns 15% a year over 5 years (trading currency)")
+            + (T("To buy price", "how far the price is above (+) or below (−) the buy-below price") if hx else "")
+            + (T("Next results", "next scheduled results date (third-party calendar)", False) if hx else "")
+            + (T("Tests", "thesis tests written in advance: on track / watch / break signal", False) if hx else "")
+            + (T("Contrib 3M", "contribution to the portfolio return over the last 3 months (EUR, approximate)") if priv else "")
             + T("Conf", "how much to trust the model (evidence, disclosure, forecastability)", False)
             + T("Model", "which model the row uses", False) + "</tr>")
+    today = dt.date.today()
     body = []
     for r in rows:
         v = r["views"]
         t = r["ticker"]
+        ccy = v.get("ccy") or ""
         link = f"<a href='c/{t}.html'>{esc(t)}</a>" if company_dir(t).exists() else esc(t)
         cio5 = v["cio5"] if v.get("has_cio") else None
         ciolr = v["cioLR"] if v.get("has_cio") else None
+        I = hold_info(r) if hx else {}
+        sector = f"<td class='small'>{esc(r.get('sector'))}{'' if READER else _sug_badge(r)}</td>"
+        price = f"<td class='n' data-v='{v.get('price') or 0}'>{nm(v['price'], 2)} <span class='small mut'>{esc(ccy)}</span></td>"
+        wcell = ((f"<td class='n' data-v='{r.get('weight', 0)}' title='snapshot {pc(r.get('weight_snapshot', r.get('weight')))}'>{pc(r.get('weight'))}"
+                  + (f"<div class='small {'g' if r['weight'] > r['weight_snapshot'] else 'b'}'>{'+' if r['weight'] > r['weight_snapshot'] else ''}{100 * (r['weight'] - r['weight_snapshot']):.1f} pt</div>"
+                     if not READER and r.get("weight_snapshot") is not None and abs(r["weight"] - r["weight_snapshot"]) >= 0.001 else "") + "</td>") if held else "")
+        vcell = f"<td data-v='{esc(I.get('status'))}'>{_vchip(I['status'], I['why'])}</td>" if hx else ""
+        nd = I.get("next")
+        ndc = ""
+        if hx:
+            if nd:
+                dd_ = (dt.date.fromisoformat(nd) - today).days
+                ndc = f"<td class='small' data-v='{esc(nd)}'><span class='{'w' if 0 <= dd_ <= 14 else ''}'>{esc(nd)}</span></td>"
+            else:
+                ndc = "<td class='mut' data-v='9999'>—</td>"
+        tail_h = (ndc + _mdot(I["mh"])) if hx else ""
+        contrib = (f"<td class='n {'g' if (I.get('contrib') or 0) > 0 else 'b' if (I.get('contrib') or 0) < 0 else ''}' data-v='{I.get('contrib') or 0}'>{pc(I.get('contrib'), 2, True)}</td>" if priv else "")
+        conf = f"<td><span class='pill {esc(v['conf'])}'>{esc(v['conf'] or '—')}</span></td>"
         if r.get("sleeve") == "speculative":
-            # decision model = outcome tree: no 5y DCF figures here (see the speculative table below / Speculative page)
-            na = "<td class='n mut' data-v='' title='speculative: judged on its scenario model (playbook), not the 5-year DCF'>scen.</td>"
-            body.append(
-                "<tr>" + f"<td><b>{link}</b></td><td>{esc(r.get('name'))}</td><td><span class='pill speculative'>speculative</span></td>"
-                + (f"<td class='n' data-v='{r.get('weight', 0)}'>{pc(r.get('weight'))}</td>" if held else "")
-                + f"<td class='small'>{esc(r.get('sector'))}</td><td class='n'>{nm(v['q'], 0)}</td><td class='n'>{nm(v['price'], 2)}</td>"
-                + na * 9 + f"<td><span class='pill {esc(v['conf'])}'>{esc(v['conf'] or '—')}</span></td><td class='small mut'>speculative model</td></tr>")
+            # decision model = scenario model: no 5y DCF figures here (see the Speculative page)
+            na = "<td class='n mut' data-v='' title='speculative: judged on its scenario model, not the 5-year DCF'>scen.</td>"
+            n_na = 9 + (1 if priv else 0) + (1 if hx else 0)
+            body.append("<tr>" + f"<td><b>{link}</b></td><td>{esc(r.get('name'))}</td>{vcell}<td><span class='pill speculative'>speculative</span></td>"
+                        + wcell + sector + f"<td class='n'>{nm(v['q'], 0)}</td>{price}" + na * n_na + tail_h + contrib + conf
+                        + "<td class='small mut'>scenario model</td></tr>")
             continue
         _lv = _live_view(t, "user") if company_dir(t).exists() else {}
         _lattr = (f" data-live data-t='{esc(t)}' data-run='{_lv.get('price') or 0}' data-val='{v.get('value') or 0}' data-vec='{esc(json.dumps(_lv.get('vectors') or {}))}'" if _lv.get("vectors") else "")
+        d5 = I.get("d5")
+        d5c = (f"<td class='n {'g' if (d5 or 0) > 0.0005 else 'b' if (d5 or 0) < -0.0005 else 'mut'}' data-v='{d5 or 0}' title='vs run of {esc(I.get('prev_date'))}'>{pc(d5, 1, True)}</td>" if priv else "")
+        gap = I.get("gap")
+        gapc = (f"<td class='n {'g' if gap is not None and gap <= 0 else 'w' if gap is not None and gap < 0.15 else ''}' data-v='{gap if gap is not None else 9}'>{pc(gap, 0, True)}</td>" if hx else "")
         body.append(
-            f"<tr{_lattr}>" + f"<td><b>{link}</b></td><td>{esc(r.get('name'))}</td><td><span class='pill {esc(r.get('sleeve'))}'>{esc(r.get('sleeve'))}</span></td>"
-            + (f"<td class='n' data-v='{r.get('weight', 0)}' title='snapshot {pc(r.get('weight_snapshot', r.get('weight')))}'>{pc(r.get('weight'))}"
-               + (f"<div class='small {'g' if r['weight'] > r['weight_snapshot'] else 'b'}'>{'+' if r['weight'] > r['weight_snapshot'] else ''}{100 * (r['weight'] - r['weight_snapshot']):.1f} pt</div>"
-                  if r.get("weight_snapshot") is not None and abs(r["weight"] - r["weight_snapshot"]) >= 0.001 else "") + "</td>" if held else "")
-            + f"<td class='small'>{esc(r.get('sector'))}{_sug_badge(r)}</td><td class='n'>{nm(v['q'], 0)}</td>"
-            + f"<td class='n'>{nm(v['price'], 2)}</td><td class='n'>{nm(v['value'], 1)}</td><td class='n' data-k='up'>{pc(v['upside'], 0, True)}</td>"
-            + td_ret(v["user5"]).replace('<td class="n', '<td data-k="c5" class="n', 1) + td_ret(v["userLR"])
+            f"<tr{_lattr}>" + f"<td><b>{link}</b></td><td>{esc(r.get('name'))}</td>{vcell}<td><span class='pill {esc(r.get('sleeve'))}'>{esc(r.get('sleeve'))}</span></td>"
+            + wcell + sector + f"<td class='n'>{nm(v['q'], 0)}</td>"
+            + price + f"<td class='n'>{nm(v['value'], 1)}</td><td class='n' data-k='up'>{pc(v['upside'], 0, True)}</td>"
+            + td_ret(v["user5"]).replace('<td class="n', '<td data-k="c5" class="n', 1) + d5c + td_ret(v["userLR"])
             + (td_ret(cio5) if v.get("has_cio") else "<td class='n mut'>=</td>")
             + (td_ret(ciolr) if v.get("has_cio") else "<td class='n mut'>=</td>")
             + td_ret(v["eng5"]) + f"<td class='n'>{pc(v['p15'], 0)}</td><td class='n'>{nm(v['bz15'], 1)}</td>"
-            + f"<td><span class='pill {esc(v['conf'])}'>{esc(v['conf'] or '—')}</span></td><td class='small mut'>{_model_cell(t, v)}</td></tr>")
+            + gapc + tail_h + contrib + conf + f"<td class='small mut'>{_model_cell(t, v)}</td></tr>")
     return (f"<div class='colbar' data-for='{tid}'></div>"
             f"<div class='tw'><table class='sort colsel' id='{tid}'><thead>{head}</thead><tbody>{''.join(body)}</tbody></table></div>"
-            "<div class='small mut'><b>How to read:</b> <b>You 5y</b> = yearly return over 5 years from your model (your inputs + today's facts "
-            "+ accepted changes; the ranking uses this). <b>CIO 5y</b> = the same with every CIO proposal applied ('=' = CIO agrees with your model). "
+            "<div class='small mut'><b>How to read:</b> <b>You 5y</b> = yearly return over 5 years from your model (own inputs + today's facts "
+            "+ accepted changes; the ranking uses this). <b>CIO 5y</b> = the same with every CIO proposal applied ('=' = CIO agrees). "
             "<b>LR</b> (long-run) = yearly return if you hold forever and the company delivers exactly the model's cash flows. "
             "<b>Engine 5y</b> = the independent Expanse model. <b>Beat 15%</b> = chance the 5y return beats the 15% hurdle. "
-            "<b>Buy below</b> = price below which your model returns 15%/yr. All in EUR. Green ≥ 15%, amber ≥ 10%. "
-            "Speculative names show <b>scen.</b>: they are judged on their scenario model (table below), not on a 5-year DCF.</div>")
+            "<b>Buy below</b> = price below which the model returns 15%/yr. Returns in EUR; prices in the trading currency shown. Green ≥ 15%, amber ≥ 10%. "
+            + ("<b>Verdict</b>: Review = 5y under 10% (a review, never an automatic sale). <b>Tests</b> = the pre-written thesis tests. " if hx else "")
+            + "Speculative names show <b>scen.</b>: they are judged on their scenario model, not on a 5-year DCF. "
+            "Use the column chips to show more columns.</div>")
 
 
 def group_table(rows: list[dict], key: str) -> str:
@@ -1004,83 +1285,214 @@ def group_table(rows: list[dict], key: str) -> str:
             f"<th class='n' title='weighted 5y return of the core and satellite names in the group (speculative names are judged on their scenario modelee and left out)'>Wtd 5y</th><th>Names</th></tr></thead><tbody>{body}</tbody></table>")
 
 
+def _concl(html_: str) -> str:
+    return f"<div class='card concl' style='border-left:3px solid var(--acc);margin:0 0 12px'>{html_}</div>"
+
+
+def _index_conclusion(rows, covered, k_d, wsum, OS, ow, dep) -> str:
+    """Kept for compatibility (old one-paragraph summary); the Dashboard now uses dash_header()."""
+    return dash_header(rows, OS, ow, dep)
+
+
+def _as_of(rows: list[dict]) -> str:
+    """One dominant 'as of' date for a page: the most common model price date (others counted)."""
+    from collections import Counter
+    ds = Counter(str(((r.get("u") or {}).get("market") or {}).get("price_date") or ((r.get("e") or {}).get("market") or {}).get("price_date") or "")[:10]
+                 for r in rows)
+    ds.pop("", None)
+    ds.pop("None", None)
+    if not ds:
+        return "—"
+    d, n = ds.most_common(1)[0]
+    rest = sum(ds.values()) - n
+    return f"{d}" + (f" <span class='mut' title='{esc(', '.join(sorted(k for k in ds if k != d)))}'>({rest} older)</span>" if rest else "")
+
+
+def view_band(n5, c5, e5, lo=-0.05, hi=0.35, flag: bool = False, title: str = "") -> str:
+    """Three-view band: range bar + dots (N = You, C = CIO, E = engine). Shared by Dashboard, Watchlist, Speculative."""
+    vs = [x for x in (n5, c5, e5) if x is not None]
+    if not vs:
+        return "<span class='mut'>—</span>"
+    pos = lambda v: max(0.0, min(100.0, (v - lo) / (hi - lo) * 100))  # noqa: E731
+    a, b = min(vs), max(vs)
+    dots = "".join(f"<i class='vb {k}' style='left:{pos(v):.1f}%' title='{lab}: {pc(v)}'></i>"
+                   for k, lab, v in (("e", "Engine", e5), ("c", "CIO view", c5), ("n", "You", n5)) if v is not None)
+    hz = f"<s class='hz' style='left:{pos(HURDLE):.1f}%'></s>"
+    return (f"<div class='vband{' flag' if flag else ''}' title='{esc(title)}'><u style='left:{pos(a):.1f}%;width:{max(1.0, pos(b) - pos(a)):.1f}%'></u>{hz}{dots}</div>"
+            f"<div class='small mut'>{pc(a)} – {pc(b)}</div>")
+
+
+def dash_header(rows, OS, ow, dep) -> str:
+    """Answer first: reconciliation of the three views, the sleeve split, what needs attention, one as-of date."""
+    from .analytics import reconcile, thresholds
+    from .ui_verdict import tip
+    R = reconcile(rows)
+    th = thresholds()
+    v5, vl = R.get("views_5y") or {}, R.get("views_lr") or {}
+    ag = R.get("agreement") or {}
+    gs = R.get("gap_split") or {}
+    # whole-portfolio figure (information): core+sat on your model blended with the speculative 10y basket by weight
+    W = R.get("weight") or 0
+    whole = ((R.get("blend_5y") or 0) * W + (OS.get("cagr_10y_eur") or 0) * ow) if OS.get("cagr_10y_eur") is not None else R.get("blend_5y")
+    band = view_band(v5.get("owner"), v5.get("cio"), v5.get("engine"), lo=0.0, hi=0.25)
+    why = ""
+    if gs:
+        big = sorted(gs.items(), key=lambda kv: -abs(kv[1]))
+        why = ("Why the engine differs from your model: " + ", ".join(f"{k} {v * 100:+.1f} pts" for k, v in big)
+               + f" <span class='mut'>({pc(R.get('gap_coverage'), 0)} of weight measured)</span>.")
+    nb = sum(1 for x in R.get("names") or [] if (x.get("b5") or -1) >= th["hurdle"])
+    rec = (f"<div class='card dh-rec'><div class='l'>Core + satellite · expected return a year over 5 years · EUR</div>"
+           f"<div class='dh-top'><div><span class='small mut'>{tip('blended return', 'Blended')} · the decision number</span>"
+           f"<div class='dh-big'>{pc(R.get('blend_5y'))}</div><div class='small mut'>long-run {pc(R.get('blend_lr'))} · "
+           f"{nb} of {R.get('n')} names clear {pc(th['hurdle'], 0)}</div></div>"
+           f"<div class='dh-views'>"
+           f"<div><span class='vk n'></span>{tip('your model', 'You')}<b>{pc(v5.get('owner'))}</b><small>long-run {pc(vl.get('owner'))}</small></div>"
+           f"<div><span class='vk c'></span>{tip('CIO view')}<b>{pc(v5.get('cio'))}</b><small>long-run {pc(vl.get('cio'))}</small></div>"
+           f"<div><span class='vk e'></span>{tip('engine', 'Engine')}<b>{pc(v5.get('engine'))}</b><small>long-run {pc(vl.get('engine'))}</small></div></div></div>"
+           f"{band}"
+           f"<div class='small' style='margin-top:6px'><b>{pc(ag.get(3), 0)}</b> of the weight clears the {pc(th['hurdle'], 0)} {tip('hurdle')} on all three views · "
+           f"{pc(ag.get(2), 0)} on two · {pc(ag.get(1), 0)} on one · {pc(ag.get(0), 0)} on none.</div>"
+           + (f"<div class='small mut' style='margin-top:4px'>{why}</div>" if why else "")
+           + f"<div class='small mut' style='margin-top:4px'>Blend = You 40 / CIO 40 / Engine 20 per name (80/20 with one decision model), "
+           f"a view at half weight when its confidence is low or its Base case needs growth above the 90th percentile of peers "
+           f"({R.get('n_adjusted', 0)} names adjusted). Ranking, verdicts and buy prices use it (rule since 2026-12-22). "
+           f"Flat 40/40/20 of the three averages: {pc(R.get('flat_blend_5y'))}.</div></div>")
+    # sleeves
+    sw = {}
+    for r in rows:
+        sw[r.get("sleeve") or "—"] = sw.get(r.get("sleeve") or "—", 0) + float(r.get("weight") or 0)
+    tot = sum(sw.values()) or 1
+    SC = {"core": "var(--acc)", "satellite": "#d29922", "speculative": "var(--cio)"}
+    sbar = ("<div class='sbar'>" + "".join(f"<i style='width:{100 * sw.get(k, 0) / tot:.2f}%;background:{SC[k]}' title='{k} {pc(sw.get(k, 0))}'></i>" for k in SC) + "</div>"
+            + "<div class='small'>" + " · ".join(f"<span class='vk' style='background:{SC[k]}'></span>{k} <b>{pc(sw.get(k, 0))}</b>" for k in SC) + "</div>")
+    spec = (f"<div class='small mut' style='margin-top:6px'><a href='speculative.html'>Speculative basket</a>: {pc(OS.get('cagr_10y_eur'))} a year over 10 years "
+            f"(evidence view) — option-like bets judged on milestones. Whole portfolio, information only: <b>{pc(whole)}</b>.</div>")
+    sl = f"<div class='card dh-sl'><div class='l'>Sleeves</div>{sbar}{spec}</div>"
+    # attention
+    infos = {r["ticker"]: hold_info(r) for r in rows}
+    chips = []
+    for t, i in infos.items():
+        if i["status"] == "broken":
+            chips.append(f"<a class='achip b' href='c/{esc(t)}.html' title='{esc(i['why'])}'>{esc(t)} · thesis break</a>")
+    for t, i in infos.items():
+        if i["status"] == "trim":
+            chips.append(f"<a class='achip w' href='c/{esc(t)}.html' title='{esc(i['why'])}'>{esc(t)} · review</a>")
+    if not READER:
+        for r in rows:
+            if r.get("size_flag") and "alert" in str(r.get("size_flag")):
+                chips.append(f"<a class='achip w' href='c/{esc(r['ticker'])}.html'>{esc(r['ticker'])} · {esc(r['size_flag'])}</a>")
+            sg = r.get("sleeve_sug") or {}
+            if sg.get("mismatch") and r.get("sleeve") != "speculative":
+                chips.append(f"<a class='achip' href='c/{esc(r['ticker'])}.html' title='{esc('; '.join(sg.get('reasons') or []))}'>"
+                             f"{esc(r['ticker'])} · sleeve rule suggests {esc(sg.get('suggested'))}</a>")
+        try:
+            from .outcomes import sleeve as _sl
+            S = _sl()
+            for t in S.get("add_candidates") or []:
+                chips.append(f"<a class='achip g' href='speculative.html'>{esc(t)} · add test passes</a>")
+            if S.get("no_adds"):
+                chips.append(f"<a class='achip' href='speculative.html'>{esc(S['no_adds'])} · no adds</a>")
+        except Exception:  # noqa: BLE001
+            pass
+        nx = [x["ticker"] for x in (dep or {}).get("next_euro", [])[:3]]
+        chips.append(f"<span class='achip'>next euro → {esc(' → '.join(nx) or 'nothing clears the hurdle')}</span>")
+    today = dt.date.today()
+    soon = sorted((i["next"], t) for t, i in infos.items() if i.get("next") and 0 <= (dt.date.fromisoformat(i["next"]) - today).days <= 30)
+    if soon:
+        chips.append("<span class='achip'>results ≤30d: " + esc(", ".join(f"{t} {d[5:]}" for d, t in soon[:6])) + "</span>")
+    att = f"<div class='card dh-att'><div class='l'>Needs attention</div><div class='achips'>{''.join(chips) or '<span class=mut>nothing flagged</span>'}</div></div>"
+    return f"<div class='dhead'>{rec}<div class='dh-side'>{sl}{att}</div></div>"
+
+
+DASH_CSS = """
+/* Dashboard (2026-12-22): answer-first header, three-view band, exception-only colour */
+.dhead{display:grid;grid-template-columns:1.5fr 1fr;gap:12px;margin:0 0 14px}.dh-side{display:grid;gap:12px}
+.dhead .l{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--mut);margin-bottom:6px}
+.dh-top{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:center;margin-bottom:6px}.dh-big{font-size:34px;font-weight:760;letter-spacing:-.6px;line-height:1.1}
+.dh-views{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.dh-views>div{border:1px solid var(--line);border-radius:9px;padding:8px 10px;display:flex;flex-direction:column;gap:2px}
+.dh-views>div.mid{border-color:color-mix(in srgb,var(--cio) 55%,var(--line))}.dh-views b{font-size:22px;letter-spacing:-.3px}.dh-views small{color:var(--mut);font-size:11px}
+.vk{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle;background:var(--mut)}.vk.n{background:var(--acc)}.vk.c{background:var(--cio)}.vk.e{background:#8b949e}
+.vband{position:relative;height:16px;min-width:120px;margin:4px 0 1px}.vband::before{content:'';position:absolute;left:0;right:0;top:7px;height:2px;background:var(--line);border-radius:2px}
+.vband u{position:absolute;top:5px;height:6px;border-radius:4px;background:color-mix(in srgb,var(--acc) 35%,transparent)}
+.vband.flag u{background:color-mix(in srgb,var(--warn) 55%,transparent)}
+.vband .hz{position:absolute;top:1px;width:1px;height:14px;background:var(--mut);opacity:.6}
+.vband i.vb{position:absolute;top:3px;width:10px;height:10px;margin-left:-5px;border-radius:50%;border:2px solid var(--panel)}
+.vband i.n{background:var(--acc)}.vband i.c{background:var(--cio)}.vband i.e{background:#8b949e}
+.sbar{display:flex;height:9px;border-radius:9px;overflow:hidden;margin:4px 0 6px;background:var(--line)}.sbar i{display:block}
+.achips{display:flex;flex-wrap:wrap;gap:6px}.achip{border:1px solid var(--line);border-radius:99px;padding:3px 9px;font-size:12px;color:var(--fg);background:var(--panel2)}
+.achip.w{border-color:color-mix(in srgb,var(--warn) 50%,transparent);color:var(--warn)}.achip.b{border-color:color-mix(in srgb,var(--bad) 50%,transparent);color:var(--bad)}
+.achip.g{border-color:color-mix(in srgb,var(--good) 50%,transparent);color:var(--good)}
+table.hold td.n{color:var(--fg)}table.hold td.x-g{color:var(--good)!important}table.hold td.x-w{color:var(--warn)!important}table.hold td.x-b{color:var(--bad)!important}
+table.hold .stag{display:inline-block;padding:0 6px;border:1px solid var(--line);border-radius:99px;color:var(--mut);font-size:10.5px;white-space:nowrap}
+table.hold td:first-child{white-space:nowrap}table.hold .qb.x-w{color:var(--warn)}
+table.hold .mdot{color:var(--mut);margin-left:4px;cursor:help;font-size:10px}
+table.hold .tnames{font-size:10.5px;color:var(--mut);white-space:normal;max-width:200px}
+.xp .segs{flex-wrap:wrap}#xpTable td{vertical-align:top}#xpTable tr.sel td{background:var(--panel2)}
+@media(max-width:1100px){.dhead{grid-template-columns:1fr}}
+@media(max-width:760px){.dh-top{grid-template-columns:1fr}.dh-views{grid-template-columns:1fr}.dh-views>div{flex-direction:row;align-items:baseline;gap:8px}.dh-views b{font-size:18px}
+ table.hold td.hm,table.hold th.hm{display:none}table.hold{table-layout:auto}table.hold td,table.hold th{white-space:normal;padding:6px 5px}
+ .xpgrid{grid-template-columns:1fr!important}#xpPie{width:240px!important;height:240px!important;display:block;margin:auto}}
+"""
+CSS += DASH_CSS
+from .ui_pages import CSS as _PCSS, JS as _PJS  # noqa: E402  section pages (Muse B–F, 2026-12-22)
+CSS += _PCSS
+JS += _PJS
+
+
 def build_index(D: dict) -> str:
     h, rows = D["h"], [r for r in D["rows"] if r["held"]]
-    inv = sum(r.get("weight", 0) for r in rows)
-    covered = [r for r in rows if (r["views"]["user5"] is not None or r["views"]["eng5"] is not None) and r.get("sleeve") != "speculative"]
     from .outcomes import sleeve as _osl
     try:
         OS = _osl()
     except Exception:  # noqa: BLE001
         OS = {}
     ow = sum(r.get("weight", 0) for r in rows if r.get("sleeve") == "speculative")
-    wsum = sum(r["weight"] for r in covered) or 1
-
-    def wavg(k):
-        xs = [(r["weight"], r["views"][k] if r["views"][k] is not None else (r["views"]["user5"] if k == "cio5" else None)) for r in covered]
-        xs = [(w, x) for w, x in xs if x is not None]
-        return sum(w * x for w, x in xs) / sum(w for w, _ in xs) if xs else None
-    k_d, k_c, k_e = wavg("user5"), wavg("cio5"), wavg("eng5")
-    tot = (D["ex"] or {}).get("totals_pct_portfolio", {})
     dep = D["dep"] or {}
-    nxt = ", ".join(f"{x['ticker']} ({pc(x['central_5y_eur'])})" for x in dep.get("next_euro", [])[:5]) or "nothing clears the hurdle"
-    fund = ", ".join(dep.get("lowest_ranked_funding_sources", []) or [])
-    rows_sorted = sorted(rows, key=lambda r: -(r["views"]["user5"] if r["views"]["user5"] is not None else -9))
-    pdates = sorted(str((r["views"] or {}).get("price") and ((r["u"] or {}).get("market") or {}).get("price_date") or "") for r in rows)
-    pdates = [x for x in pdates if x and x != "None"]
+    rows_sorted = sorted(rows, key=lambda r: -(r["views"].get("b5") if r["views"].get("b5") is not None else (r["views"]["user5"] if r["views"]["user5"] is not None else -9)))
     dr = h.get("drift") or {}
-    wnote = (f"weights: snapshot {esc(h.get('as_of'))}, drifted with prices to {esc(dr.get('prices_as_of'))}" if dr.get("prices_as_of") and dr.get("prices_as_of") != str(h.get("as_of"))
-             else f"weights: snapshot {esc(h.get('as_of'))}")
-    body = [f"<h1>Dashboard</h1><div class='small mut' style='margin:-8px 0 12px'>{len(rows)} positions · {wnote} · model prices {esc(pdates[0] if pdates else '—')} to {esc(pdates[-1] if pdates else '—')}</div>",
+    wnote = (f"weights {esc(h.get('as_of'))}, drifted to {esc(dr.get('prices_as_of'))}" if dr.get("prices_as_of") and dr.get("prices_as_of") != str(h.get("as_of"))
+             else f"weights {esc(h.get('as_of'))}")
+    body = [f"<h1>Portfolio</h1><div class='small mut' style='margin:-8px 0 12px'>As of <b>{_as_of(rows)}</b> · {len(rows)} holdings · {wnote}</div>",
+            dash_header(rows, OS, ow, dep),
             action_bar([("refresh_all",)], "Update") + ("" if READER else "<div class='small' style='margin:-6px 0 12px'><a href='holdings.html'>✎ Edit holdings</a> — record a trade, add / remove / trim a name, or import a broker screenshot or list</div>"),
-            "<div class='grid g4'>",
-            f"<div class='card kpi'><div class='l' title='weighted 5-year return per year of core + satellite names on your model'>Core + satellite · your model, 5y/yr</div><div class='v {ret_cls(k_d)}'>{pc(k_d)}</div><div class='small mut'>{pc(wsum, 0)} of portfolio · {len(covered)} names · EUR</div></div>",
-            f"<div class='card kpi'><div class='l' title='same with every CIO proposal applied'>Core + satellite · CIO view, 5y/yr</div><div class='v {ret_cls(k_c)}'>{pc(k_c)}</div><div class='small mut'>with proposed changes</div></div>",
-            f"<div class='card kpi'><div class='l' title='same on the independent Expanse engine'>Core + satellite · engine, 5y/yr</div><div class='v {ret_cls(k_e)}'>{pc(k_e)}</div><div class='small mut'>Expanse engine</div></div>",
-            f"<div class='card kpi'><div class='l'><a href='speculative.html'>Speculative basket</a> · 10y</div><div class='v {ret_cls(OS.get('cagr_10y_eur'))}'>{pc(OS.get('cagr_10y_eur'))}</div>"
-            f"<div class='small mut'>{pc(ow, 0)} of portfolio · P(basket ≥15%) {pc(OS.get('p_basket_ge_hurdle'), 0)} · P(−50%) {pc(OS.get('p_basket_loss_gt_50'), 0)}</div></div>",
-            "</div>",
             _needs_update_note(rows),
-            (f"<p class='small mut'>Blended (information only, mixes 5y DCF and 10y outcome-tree horizons): "
-             f"{pc((k_d or 0) * wsum + (OS.get('cagr_10y_eur') or 0) * ow)} · invested {pc(inv, 0)} / cash {pc(h.get('cash', 0), 0)}</p>" if OS.get("cagr_10y_eur") is not None else ""),
-            "<div class='grid g2' style='margin-top:14px'>",
-            ("" if READER else f"<div class='card'><h3>Next euro</h3><div>{esc(nxt)}</div><div class='small mut' style='margin-top:6px'>Lowest-ranked funding sources: {esc(fund)}</div>"
-             f"<div class='small mut'>{esc(dep.get('verdict', ''))}</div></div>"),
-            "<div class='card'><h3>Exposures (% of portfolio, reported not capped)</h3>"
-            + bars([(k.replace('_', ' '), v) for k, v in tot.items()], maxv=max(list(tot.values()) + [0.01])) + "</div>",
-            "</div>",
             "" if READER else earnings_strip(),
             "" if READER else news_strip(),
             donut_block(rows),
-            "<h2>Holdings</h2>"
-            "<details class='adv'><summary>How to read this page</summary><div class='small'>"
-            "<p><b>Three numbers per name, kept separate:</b> <b>quality</b> (Q, how good the business is), <b>expected return</b> (5y and long-run, "
-            "what you earn at today's price) and <b>confidence</b> (how much to trust the model). A great business at a high price can have a low return.</p>"
-            "<p><b>Your model</b> is your own DCF with today's facts. The <b>CIO view</b> is your model plus every change the CIO proposes (shown only when it differs). "
-            "The <b>engine</b> is an independent model used as a cross-check. <b>5y</b> assumes the price reaches the model value in year 5; "
-            "<b>long-run</b> assumes you hold forever and receive the model's cash flows. Returns are yearly, in EUR; the hurdle is 15%.</p>"
-            f"<p><b>Speculative names</b> ({esc(', '.join(_opt_names()))}) are judged on the speculative playbook (five 2036 scenarios, evidence and conviction lenses), not on these columns: see the table below the holdings.</p>"
-            "<p>Hover any column header for its definition. Click a ticker for the full company page (DCF model, scenarios, thesis tests).</p></div></details>"
-            "<input class='search' placeholder='filter…' oninput=\"filt(this,'hold')\"> <span class='small' id='holdFilt'></span>",
-            rank_table(rows_sorted, "hold", True),
-            ("<h2>Speculative sleeve · how each name is tracking <span class='small mut'>(playbook evidence lens, not DCF)</span></h2>"
-             + opt_table([r for r in rows_sorted if r.get("sleeve") == "speculative"])) if any(r.get("sleeve") == "speculative" for r in rows) else "",
-            "<div class='tabwrap'><div class='tabs'>"
-            + "".join(f"<button data-t='g{k}' onclick=\"tab('g{k}',this)\" class='{'on' if i == 0 else ''}'>By {k}</button>"
+            "<h2>Holdings</h2>",
+            "<div class='tools'><input class='search' placeholder='filter holdings: ticker, name, sector' oninput=\"filt(this,'hold')\" id='holdQ'> "
+            "<span class='segs' id='holdSl'>" + "".join(f"<button class='seg{' on' if k == 'all' else ''}' onclick=\"holdSleeve('{k}',this)\">{k.title()}</button>" for k in ("all", "core", "satellite"))
+            + "</span> <select id='holdSort' onchange='holdSort(this.value)'><option value=''>Sort: blended 5y</option><option value='w'>Weight</option>"
+            "<option value='q'>Quality</option><option value='sp'>Model disagreement</option><option value='gap'>Closest to buy price</option></select> "
+            "<span class='small' id='holdFilt'></span></div>",
+            hold_table(rows_sorted, "hold"),
+            spec_table(rows_sorted),
+            "<details class='adv'><summary>How to read the holdings table</summary><div class='small'>"
+            "<p><b>Three judgements per name, kept separate:</b> quality (the business), expected return (what you earn at today's price) and confidence "
+            "(how much to trust the model). A great business at a high price can have a low return.</p>"
+            "<p><b>Blended 5y</b> is the decision number and the ranking basis (rule since 2026-12-22): your model 40% + the CIO view 40% + the "
+            "independent engine 20% (80/20 for financials with one fitted model). A view gets half weight when its confidence is low, or when its Base case "
+            "needs revenue growth above the 90th percentile of peers. <b>Model spread</b> shows the three views on one line (blue You, purple CIO, grey "
+            "engine; the tick is the 15% hurdle); amber when the CIO view and You differ by 5 points or more. <b>Price vs buy price</b> = today's price "
+            "vs the price at which the blend returns 15% a year. <b>Verdict</b> is blank for a hold; Review = blended 5y under 10% (a review, never an "
+            "automatic sale). <b>Tests</b>: blank when on track, amber with the names on watch, red on a break signal. <b>Quality</b>: 80+ compounder, "
+            "70–79 solid, under 70 weaker (amber under 60).</p>"
+            "<p>Colour marks exceptions only. More columns (each view's 5y, buy price, value, confidence, blend weights) are in the column chips. "
+            "Speculative names are in their own table below, judged on their scenario model.</p></div></details>",
+            "<h2 style='margin-top:18px'>Grouped</h2><div class='tabwrap'><div class='tabs'>"
+            + "".join(f"<button data-t='g{k}' onclick=\"tab('g{k}',this)\" class='{'on' if i == 0 else ''}'>By {k.replace('_', ' ')}</button>"
                       for i, k in enumerate(["sleeve", "sector_group", "sector", "driver", "country"]))
             + "</div>"
             + "".join(f"<div class='tab {'on' if i == 0 else ''}' id='g{k}'>{group_table(rows, k)}</div>"
                       for i, k in enumerate(["sleeve", "sector_group", "sector", "driver", "country"])) + "</div>"]
     if D["flags"] and not READER:
-        body.append("<h2>Guidance flags</h2><div class='card'>" + "".join(f"<div class='flag'>{esc(f)}</div>" for f in D["flags"]) + "</div>")
+        body.append("<details class='adv'><summary>Guidance flags (" + str(len(D["flags"])) + ")</summary>" + "".join(f"<div class='flag'>{esc(f)}</div>" for f in D["flags"]) + "</details>")
     unr = [r["ticker"] for r in rows if r["views"]["model"] is None]
     if unr and not READER:
         body.append(f"<div class='card' style='margin-top:14px'><b>Not yet modelled:</b> {', '.join(unr)} "
                     f"<span class='mut small'>— queue a /dd from the DD centre</span></div>")
-    perf = root() / "ui" / "perf.json"
-    if perf.exists():
-        body.append("<p class='small mut'>Performance: see the Performance section (approximate, current weights).</p>")
-    return page("Dashboard", "".join(body), "index.html")
+    return page("Portfolio", "".join(body), "index.html")
 
 
 def donut_block(rows: list[dict]) -> str:
@@ -1097,65 +1509,135 @@ def _add_cell(x: dict, n: dict) -> str:
             + ("<span class='pill core'>add allowed</span>" if n.get("add_ok") else "<span class='mut'>no add</span>"))
 
 
+def _drawdown(t: str):
+    ps = sorted((company_dir(t) / "sources").glob("price_*.json")) if (company_dir(t) / "sources").exists() else []
+    for p in reversed(ps):
+        try:
+            x = json.loads(p.read_text()).get("drawdown_from_5y_high")
+            if x is not None:
+                return float(x)
+        except Exception:  # noqa: BLE001
+            continue
+    return None
+
+
+def _ms_cell(m: dict | None) -> str:
+    if not m:
+        return "<td class='mut' data-v='9999'>none set</td>"
+    if m.get("status") == "met" and not m.get("id"):
+        return "<td class='g' data-v='9998'>all met</td>"
+    d = m.get("days")
+    cls = "b" if m.get("status") == "missed" or m.get("overdue") else ("w" if d is not None and d <= 60 else "")
+    when = ("overdue, not yet assessed" if m.get("overdue") else f"in {d} days" if d is not None and d >= 0 else "")
+    return (f"<td class='small' data-v='{esc(m.get('by'))}'><b class='{cls}'>{esc(m.get('by'))}</b> <span class='mut'>({esc(when)})</span>"
+            f"<div>{esc(m.get('test'))}</div></td>")
+
+
 def build_speculative(D: dict) -> str:
-    from .outcomes import OUTCOMES, sleeve
+    """Speculative page (Muse Part B, 2026-12-22): ui_pages.build_speculative; the previous page body is 'All numbers'."""
+    from .ui_pages import build_speculative as _bs
+    return _bs(D)
+
+
+def build_speculative_table(D: dict) -> str:
+    """The previous Speculative page body (KPIs, add rules, merged table), shown collapsed under 'All numbers'."""
+    from .outcomes import sleeve
+    from .outcomes import latest as _ol
+    from .playbook import next_milestone, tranche_status
+    from .ui_verdict import tip
     S = sleeve()
-    body = ["<h1>Speculative sleeve <span class='small mut'>decision model = speculative playbook (five 2036 scenarios, three lenses); DCF is reference only</span></h1>",
-            "<p class='mut'>Judged as a basket: a few multibaggers should carry it. Rules (hard): buy in steps, ideally after 30%+ drawdowns; "
+    held = {r["ticker"]: r for r in D["rows"] if r.get("sleeve") == "speculative" and r.get("held")}
+    names = sorted(S.get("names") or [], key=lambda n: n.get("rank") or 99)
+    # answer first
+    nxt = []
+    for n in names:
+        m = next_milestone(_ol(n["ticker"]))
+        if m and m.get("by"):
+            nxt.append((m["by"], n["ticker"], m))
+    nxt.sort()
+    c10 = S.get("cagr_10y_eur")
+    bn = S.get("multibaggers_needed")
+    concl = (f"<b>Option-like bets, {pc(S.get('total_weight'), 0)} of the portfolio.</b> At today's prices the basket expects "
+             f"<b class='{ret_cls(c10)}'>{pc(c10)}</b> a year over 10 years on the {tip('evidence view')}: "
+             + ("no plausible number of multibaggers lifts it to 15%" if bn is None else f"it needs {bn} {tip('multibagger', 'multibagger' + ('s' if bn != 1 else ''))} to reach 15%")
+             + ". That is the design: a few winners should carry the sleeve, so each name is judged on its dated milestones and thesis, "
+             "not on its price." + (f" Next {tip('milestone')}: <b>{esc(nxt[0][1])} {esc(nxt[0][2]['id'] or '')}</b> by {esc(nxt[0][0])}." if nxt else ""))
+    body = ["<h1>Speculative sleeve</h1>", _concl(concl),
+            "<p class='small mut'>Rules: buy in steps, ideally after 30%+ drawdowns; "
             + ("" if READER else "adds (and averaging down) only if the add test passes; ")
-            + "no valuation trims; exit only on a thesis break; never a funding source. Ranked on evidence (40%), "
-            "thesis health (30%) and payoff (30%), not on the DCF.</p>", action_bar([("outcomes_all",)], "Update"),
-            f"<p class='small mut'>Sleeve weight {pc(S.get('total_weight'))} of the portfolio (information only). Sizing is your call: this sleeve is "
-            "normally smaller than core and satellites, with deliberate exceptions for high growth and visionary teams.</p>"]
+            + "no trims on valuation; exit only on a thesis break; never sold to fund other ideas. Ranked on evidence (40%), "
+            "thesis health (30%) and payoff (30%), not on a DCF.</p>", action_bar([("outcomes_all",)], "Update")]
     if "expected_payoff" in S:
-        bn = S.get("multibaggers_needed")
         body.append("<div class='grid g4'>"
-                    f"<div class='card kpi'><div class='l'>Basket 10y (prob-weighted)</div><div class='v {ret_cls(S['cagr_10y_eur'])}'>{pc(S['cagr_10y_eur'])}</div><div class='small mut'>expected payoff {nm(S['expected_payoff'], 2)}x</div></div>"
-                    f"<div class='card kpi'><div class='l'>P(basket ≥ 15%/yr)</div><div class='v'>{pc(S['p_basket_ge_hurdle'], 0)}</div><div class='small mut'>all outcome combinations</div></div>"
-                    f"<div class='card kpi'><div class='l'>P(basket loses &gt; 50%)</div><div class='v'>{pc(S['p_basket_loss_gt_50'], 0)}</div><div class='small mut'>10 years</div></div>"
-                    f"<div class='card kpi'><div class='l'>Multibaggers needed for 15%</div><div class='v'>{bn if bn is not None else 'none suffice'}</div>"
-                    f"<div class='small mut'>{esc(', '.join(S.get('multibaggers_needed_names') or [])) if bn else 'even all multibaggers (others at median) fall short'}</div></div></div>")
+                    f"<div class='card kpi'><div class='l'>Basket, a year over 10 years</div><div class='v {ret_cls(c10)}'>{pc(c10)}</div><div class='small mut'>expected payoff {nm(S['expected_payoff'], 2)}x the money in</div></div>"
+                    f"<div class='card kpi'><div class='l'>Chance the basket beats 15% a year</div><div class='v'>{pc(S['p_basket_ge_hurdle'], 0)}</div><div class='small mut'>over all scenario combinations</div></div>"
+                    f"<div class='card kpi'><div class='l'>Chance the basket loses &gt; half</div><div class='v'>{pc(S['p_basket_loss_gt_50'], 0)}</div><div class='small mut'>over 10 years</div></div>"
+                    f"<div class='card kpi'><div class='l'>Multibaggers needed for 15%</div><div class='v'>{bn if bn is not None else 'more than exist'}</div>"
+                    f"<div class='small mut'>{esc(', '.join(S.get('multibaggers_needed_names') or [])) if bn else 'even if every name became a multibagger, with the rest at their middle case'}</div></div></div>")
         pb = S.get("p_multibaggers") or {}
         hb = S.get("p_hurdle_given_multibaggers") or {}
-        body.append("<h3>How many multibaggers?</h3><table><thead><tr><th># multibaggers</th><th class='n'>Probability</th><th class='n'>P(basket ≥15%) given that</th></tr></thead><tbody>"
-                    + "".join(f"<tr><td>{k}</td><td class='n'>{pc(v, 1)}</td><td class='n'>{pc(hb.get(k), 0)}</td></tr>" for k, v in pb.items()) + "</tbody></table>")
-    rows = []
-    for n in sorted(S.get("names") or [], key=lambda n: n.get("rank") or 99):
-        x = n.get("res")
-        if not x:
-            rows.append(f"<tr><td>—</td><td><a href='c/{n['ticker']}.html'>{esc(n['ticker'])}</a></td><td class='n'>{pc(n['weight'])}</td><td colspan='9' class='mut'>no outcomes.yaml yet</td></tr>")
-            continue
-        ib = x["implied_multibagger_p_for_hurdle"]
-        ie = x["implied_multibagger_p_for_breakeven"]
-        rows.append(f"<tr><td>{n['rank']}</td><td><a href='c/{n['ticker']}.html'>{esc(n['ticker'])}</a> <span class='mut small'>{esc(n.get('name'))}</span></td>"
-                    f"<td class='n'>{pc(n['weight'])}</td><td class='n'>{nm(n['rank_score'], 0)}</td><td class='n'>{esc(x.get('evidence_score'))}</td><td>{esc(x.get('thesis_health'))}</td>"
-                    f"{td_ret(x['cagr_10y_eur'])}<td class='n'>{'Multibagger' if x.get('has_multibagger', True) else 'Optimistic II'} {nm(x['multibagger_payoff'], 1)}x @ {pc(x['multibagger_probability'], 0)}</td>"
-                    f"<td class='n'>{pc(ib, 0) if ib is not None else 'n/a'}</td><td class='n'>{pc(ie, 0) if ie is not None else 'n/a'}</td>"
-                    f"<td class='n'>{pc(x['p_loss_gt_50'], 0)}</td>" + ("" if READER else f"<td class='small'>{_add_cell(x, n)}</td>")
-                    + f"<td class='small mut'>{esc(x['as_of'])}</td></tr>")
-    if S.get("asymmetry_order") and not READER:     # add-rule outcomes are your trading rules: never in the subscriber edition
+        body.append("<details class='adv'><summary>How many multibaggers, and what each count would do</summary><table><thead><tr><th>Multibaggers</th><th class='n'>Probability</th><th class='n'>Chance the basket beats 15% given that</th></tr></thead><tbody>"
+                    + "".join(f"<tr><td>{k}</td><td class='n'>{pc(v, 1)}</td><td class='n'>{pc(hb.get(k), 0)}</td></tr>" for k, v in pb.items()) + "</tbody></table></details>")
+    if S.get("asymmetry_order") and not READER:     # add-rule outcomes are the owner's trading rules: never in the subscriber edition
         body.append(f"<div class='card small' style='margin:12px 0'><b>Add rules (playbook §3)</b>: asymmetry order on the evidence lens "
                     f"{esc(' > '.join(S['asymmetry_order']))}. No adds to <b>{esc(S['no_adds'])}</b> (lowest evidence multiple). "
                     f"Add allowed now: <b>{esc(', '.join(S.get('add_candidates') or []) or 'none')}</b>.</div>")
-    body.append(f"<div class='card small' style='margin:12px 0'>{_opt_explain()}</div>")
-    _held = {r["ticker"]: r for r in D["rows"] if r.get("sleeve") == "speculative" and r.get("held")}
-    body.append("<h2>How each name is tracking</h2>" + opt_table([_held[n["ticker"]] for n in sorted(S.get("names") or [], key=lambda n: n.get("rank") or 99) if n["ticker"] in _held]))
-    body.append("<h2>Ranking</h2><div class='tw'><table class='sort'><thead><tr><th>#</th><th>Name</th><th class='n'>Weight</th><th class='n'>Score</th><th class='n'>Evidence</th><th>Thesis</th>"
-                "<th class='n'>10y (evidence)</th><th class='n'>Top case</th><th class='n'>Right tail needed for 15%</th><th class='n'>… for break-even</th><th class='n'>P(−50%)</th>" + ("" if READER else "<th>Add test a/b/c</th>") + "<th>Run</th></tr></thead><tbody>"
-                + "".join(rows) + "</tbody></table></div><p class='small mut'>Implied P = the multibagger probability (other branches rescaled) that today's price needs; "
-                "'n/a' = even a certain multibagger does not deliver it. Run <code>uv run expanse outcomes TICKER</code> / <code>--sleeve</code>.</p>")
-    return page("Speculative", "".join(body), "speculative.html")
+    # one merged table: rank, milestone, thesis, evidence, payoff, odds
+    rows = []
+    for n in names:
+        t = n["ticker"]
+        x = n.get("res") or _ol(t)
+        if not x:
+            rows.append(f"<tr><td>—</td><td><a href='c/{t}.html'>{esc(t)}</a></td><td class='n'>{pc(n['weight'])}</td><td colspan='9' class='mut'>no scenario model yet</td></tr>")
+            continue
+        z = x.get("lens") or {}
+        th, tp = x.get("thesis_health"), x.get("thesis_prev")
+        order = {"broken": 0, "strained": 1, "watch": 2, "intact": 3}
+        arrow = "" if not tp or tp == th else (" ↑" if order.get(th, 2) > order.get(tp, 2) else " ↓")
+        thc = {"intact": "g", "watch": "w", "strained": "w", "broken": "b"}.get(th, "")
+        gn, gb, gh = z.get("growth_now"), z.get("growth_needed_breakeven"), z.get("growth_needed_hurdle")
+        gcls = "g" if gn is not None and gh is not None and gn >= gh else ("w" if gn is not None and gb is not None and gn >= gb else "b")
+        ie, bp = x.get("implied_multibagger_p_for_breakeven"), x.get("multibagger_probability")
+        oc = "g" if ie is not None and bp is not None and bp >= ie else "b"
+        prog = z.get("progress")
+        dd_ = _drawdown(t)
+        trs = tranche_status(t) if not READER else None
+        priv = "" if READER else (
+            f"<td class='n {'g' if dd_ is not None and dd_ <= -0.30 else ''}' data-v='{dd_ if dd_ is not None else 0}'>{pc(dd_, 0)}</td>"
+            + (f"<td class='small' data-v='{trs['done']}'>{trs['done']} of {trs['n']} done" + (f"<div class='mut'>next: {esc(trs['next'])}</div>" if trs.get("next") else "") + "</td>"
+               if trs else "<td class='mut small' data-v='-1'>no plan</td>")
+            + f"<td class='small'>{_add_cell(x, n)}</td>")
+        rows.append(f"<tr><td class='n'>{n.get('rank') or '—'}</td><td><b><a href='c/{t}.html'>{esc(t)}</a></b> <span class='mut small'>{esc(n.get('name'))}</span></td>"
+                    f"<td class='n'>{pc(n['weight'])}</td>{_ms_cell(next_milestone(x))}"
+                    f"<td class='{thc}'>{esc(th)}{arrow}</td>"
+                    f"<td class='n' data-v='{prog or 0}'>" + (f"{z.get('evidence_seen')} of {z.get('evidence_seen', 0) + z.get('evidence_must', 0)}" if prog is not None else "—") + "</td>"
+                    f"<td class='n {gcls}' data-v='{gn or 0}'>{pc(gn, 0)}</td><td class='n' data-v='{gb or 0}'>{pc(gb, 0)} / {pc(gh, 0)}</td>"
+                    f"<td class='n' data-v='{z.get('upside_x') or 0}'>{nm(z.get('upside_x'), 1)}x / −{pc(z.get('downside_loss'), 0)}</td>"
+                    f"<td class='n {oc}' data-v='{bp or 0}'>{pc(bp, 0)} vs {pc(ie, 0) if ie is not None else 'n/a'}</td>"
+                    f"{td_ret(x.get('cagr_10y_eur'))}" + priv + f"<td class='small mut'>{esc(x.get('as_of'))}</td></tr>")
+    H = lambda lab, tp_, n=True: f"<th{' class=n' if n else ''} title='{esc(tp_)}'>{lab}</th>"  # noqa: E731
+    head = ("<tr><th class='n'>#</th><th>Name</th>" + H("Weight", "share of the portfolio") + H("Next milestone", "the next dated test written in advance; meeting it supports the optimistic weights", False)
+            + H("Thesis", "thesis health; arrow = change since the previous run", False) + H("Proven", "conditions for success already seen in reported numbers, out of all that must be true")
+            + H("Growth now", "revenue growth delivered (latest reported period, year on year)")
+            + H("Growth needed (0% / 15%)", "revenue growth a year for 10 years that today's price needs: to break even / to earn 15% a year")
+            + H("Best / worst case", "multibagger payoff as a multiple of today's price / loss in the severe-bear case")
+            + H("Multibagger odds: ours vs needed", "our probability of the multibagger case vs the probability today's price needs to break even")
+            + H("10y a year", "probability-weighted return a year over 10 years on the evidence view (EUR)")
+            + ("" if READER else H("From 5y high", "price vs highest close in 5 years; the playbook prefers buying after 30%+ drawdowns") + H("Steps", "step-buy plan (speculative.yaml tranches): done / planned, next trigger", False) + "<th>Add test a/b/c</th>")
+            + "<th>Run</th></tr>")
+    body.append("<h2>Each name</h2><div class='tw'><table class='sort'><thead>" + head + "</thead><tbody>" + "".join(rows) + "</tbody></table></div>")
+    return "".join(body[1:])
 
 
 OPT_EXPLAIN = ("<b>How to read a speculative name.</b> These companies are priced for markets they may create or win, so a 5-year DCF on "
-               "today's numbers mostly says \"too expensive\". They are judged on the <b>speculative playbook</b> (frameworks/speculative_playbook.md): "
-               "five futures valued in 2036 (<b>severe bear</b>, <b>bear</b>, <b>base</b>, <b>optimistic</b>, <b>multibagger</b>; the multibagger label is used only "
-               "when it pays at least 3x), each with its own revenue, net margin after SBC, exit multiple, dilution and net cash. Three weightings of the same "
-               "scenarios: <b>evidence</b> (what the facts support; decides adds), <b>conviction</b> (your believer weights and up to 30x exits, each tied to a dated "
-               "milestone that reverts if missed; sizes the position) and the <b>reference</b> line 10/25/40/20/5 (sensitivity only). "
-               "Columns here: <b>growth the price needs</b> (2036 revenue growth per year from 2026 at the base case's economics, to break even / for 15%) "
-               "vs growth delivered; <b>odds</b>: our right-tail weight vs the weight the price needs to break even; <b>upside / downside</b>: the top case's payoff vs "
-               "the severe-bear loss; <b>proven</b>: must-be-true items already seen; <b>thesis</b> and its direction.")
+               "today's numbers mostly says \"too expensive\". Instead each is valued on five futures in 2036: <b>severe bear</b> (most of the money lost), "
+               "<b>bear</b>, <b>base</b>, <b>optimistic</b> and <b>multibagger</b> (becomes the leader; used only when it pays at least 3x). Each future has its own "
+               "revenue, margin after stock pay, exit multiple, dilution and net cash. The same five futures are weighted three ways: the <b>evidence view</b> "
+               "(what the facts support today; decides whether adding money is justified), the <b>conviction view</b> (higher weights for the good cases, "
+               "each tied to a dated milestone and reverted if it is missed) and a fixed <b>reference</b> line 10/25/40/20/5 (sensitivity only). "
+               "Columns: <b>next milestone</b>; <b>proven</b> = conditions already seen in reported numbers; <b>growth needed</b> = revenue growth a year "
+               "the price needs to break even / for 15%, next to growth delivered; <b>best / worst case</b>; <b>odds</b> = our multibagger weight vs the "
+               "weight the price needs to break even.")
 OPT_ADD_NOTE = " Adds need the add test: evidence multiple &gt; 1.0x, first on asymmetry, milestones met."
 
 
@@ -1192,7 +1674,7 @@ OPT_HEAD = ("<th class='n' title='revenue growth delivered now'>Growth now</th>"
             "<th class='n' title='our multibagger probability vs the probability the price needs to break even'>Multibagger odds: ours vs needed</th>"
             "<th class='n' title='multibagger payoff (× the price today) / failure loss'>Upside / downside</th>"
             "<th class='n' title='must-be-true conditions already seen'>Proven</th><th>Thesis</th>"
-            "<th class='n' title='probability-weighted 10-year return of the scenario model, evidence lens (EUR). Usually low: it is the basket that should carry the sleeve'>Tree 10y</th>")
+            "<th class='n' title='probability-weighted return a year over 10 years, evidence view (EUR). Usually low: it is the basket that should carry the sleeve'>10y a year</th>")
 
 
 def opt_table(rows: list[dict]) -> str:
@@ -1216,13 +1698,13 @@ def playbook_tab(x: dict) -> str:
     tail = lambda v: pc(v, 0) if v is not None else "&gt;100%"  # noqa: E731
     lens_tbl = ("<div class='tw'><table><thead><tr><th></th><th class='n'>Evidence <span class='mut small'>(adds)</span></th>"
                 "<th class='n'>Conviction <span class='mut small'>(sizing)</span></th><th class='n'>Reference <span class='mut small'>10/25/40/20/5</span></th></tr></thead><tbody>"
-                + tr("Weights SB/B/Base/Opt/MB", lambda z: "/".join(f"{100 * z['weights'][k]:.0f}" for k in SCENARIOS))
+                + tr("Weights: severe bear / bear / base / optimistic / multibagger", lambda z: "/".join(f"{100 * z['weights'][k]:.0f}" for k in SCENARIOS))
                 + tr("<b>Expected multiple</b>", lambda z: f"<b>{nm(z['expected_multiple'], 2)}x</b>")
                 + tr("Annual return (10y)", lambda z: f"<span class='{ret_cls(z['annual_return'])}'>{pc(z['annual_return'])}</span>")
                 + tr("Median scenario", lambda z: f"{esc(lab[z['median']])} {nm(z['median_payoff'], 2)}x")
                 + tr("P(loss)", lambda z: pc(z["p_loss"], 0)) + tr("P(≥3x)", lambda z: pc(z["p_ge_3x"], 0))
                 + tr("P(≥15%/yr)", lambda z: pc(z["p_ge_15pct"], 0), "payoff ≥ ~4.05x")
-                + tr("Right tail (Opt+MB) weight", lambda z: pc(z["right_tail_weight"], 0))
+                + tr("Weight on optimistic + multibagger", lambda z: pc(z["right_tail_weight"], 0))
                 + tr("Right tail the price needs: 1.0x / 2.0x / 15%", lambda z: f"{tail(z['right_tail_needed_1x'])} / {tail(z['right_tail_needed_2x'])} / {tail(z['right_tail_needed_15pct'])}",
                      "combined optimistic + multibagger weight (mixes kept) for break-even, ~7%/yr and 15%/yr")
                 + "</tbody></table></div>")
@@ -1259,7 +1741,7 @@ def playbook_tab(x: dict) -> str:
     g = x["graduation"]
     ev_ = "".join(f"<details><summary><b>{esc(lab[k])}</b> — {esc(x['inputs']['scenarios'][k].get('description'))}</summary><ul>"
                   + "".join(f"<li class='small'>{esc(e)}</li>" for e in x["inputs"]["scenarios"][k].get("evidence") or []) + "</ul></details>" for k in SCENARIOS)
-    return ("<h3>Speculative playbook model <span class='small mut'>five scenarios in 2036 · three lenses · frameworks/speculative_playbook.md</span></h3>"
+    return ("<h3>Speculative playbook model <span class='small mut'>five scenarios in 2036 · three lenses</span></h3>"
             + help_text("Same scenarios and inputs in every lens; only the weights (and, for conviction, the exit multiple of outcomes still growing ≥15% in 2036) differ. "
                         "The <b>evidence</b> lens decides adds; the <b>conviction</b> lens sizes the position; the <b>reference</b> line is a sensitivity only. "
                         "Every conviction setting above evidence is tied to a dated milestone and reverts if it is missed.")
@@ -1401,6 +1883,12 @@ def build_holdings_editor(D: dict) -> str:
 
 
 def build_models(D: dict) -> str:
+    """DCF models (Muse Part E, 2026-12-22): ui_pages.build_models."""
+    from .ui_pages import build_models as _bm
+    return _bm(D)
+
+
+def build_models_v1(D: dict) -> str:
     rows = []
     for r in sorted(D["rows"], key=lambda r: (not r["held"], r["ticker"])):
         t, v = r["ticker"], r["views"]
@@ -1847,6 +2335,12 @@ def unresearched_table(rows: list[dict]) -> str:
 
 
 def build_watchlist(D: dict) -> str:
+    """Watchlist (Muse Part C, 2026-12-22): ui_pages.build_watchlist."""
+    from .ui_pages import build_watchlist as _bw
+    return _bw(D)
+
+
+def build_watchlist_v1(D: dict) -> str:
     """Reader-first watchlist (2026-12-21): decision cards grouped by status (answer first: action, ONE decision number,
     price vs buy-below, why / why not, next gate), then the names without research, then the old model table (private)."""
     from .ui_verdict import watchlist_cards, recent_decisions, tip
@@ -1887,41 +2381,153 @@ def quality_doc(t: str) -> dict | None:
     return q
 
 
+def _q_from_doc(q: dict) -> float | None:
+    from .quality import scale
+    fs = q.get("factors") or {}
+    xs = [(float((fs.get(f) or {}).get("weight") or 1), float((fs.get(f) or {}).get("score"))) for f in FACTORS if (fs.get(f) or {}).get("score") is not None]
+    if len(xs) < len(FACTORS):
+        return None
+    return scale(sum(w * x for w, x in xs) / sum(w for w, _ in xs))
+
+
+def q_previous(t: str, cur_asof: str | None) -> tuple[float | None, str | None]:
+    """Q of the newest earlier quality snapshot (runs/*/quality.yaml with an older as_of)."""
+    rd = company_dir(t) / "runs"
+    if not rd.exists() or not cur_asof:
+        return None, None
+    for p in sorted(rd.glob("*/quality.yaml"), reverse=True):
+        q = load_yaml(p) or {}
+        a = str(q.get("as_of") or p.parent.name[:10])
+        fs = q.get("factors") or {}
+        if not any(((fs.get(f) or {}).get("evidence") or [{}])[0].get("text") for f in FACTORS if isinstance(fs.get(f), dict)):
+            continue                      # template / empty snapshot
+        if a < str(cur_asof):
+            return _q_from_doc(q), a
+    return None, None
+
+
+def weakest_factor(q: dict) -> tuple[str | None, float | None, str]:
+    fs = q.get("factors") or {}
+    xs = [(float((fs.get(f) or {}).get("score")), i, f) for i, f in enumerate(FACTORS) if (fs.get(f) or {}).get("score") is not None]
+    if not xs:
+        return None, None, ""
+    sc, _, f = min(xs)
+    why = str((fs.get(f) or {}).get("why_not_higher") or "").strip()
+    why = re.split(r"(?<=[.;])\s", why)[0] if why else ""
+    return f, sc, (why[:157] + "…") if len(why) > 160 else why
+
+
+def svg_scatter(pts: list[dict], w: int = 640, h: int = 340, hx: float = 80, hy: float = HURDLE) -> str:
+    """Quality (x) vs 5y return (y). pts: {t, q, r, held}. Quadrant lines at Q hx and return hy."""
+    if not pts:
+        return ""
+    L, R, T_, B = 46, 14, 16, 34
+    x0, x1 = min(40, min(p["q"] for p in pts) - 2), 100
+    ys = [p["r"] for p in pts]
+    y0, y1 = min(-0.05, min(ys) - 0.02), max(0.35, max(ys) + 0.02)
+    X = lambda v: L + (v - x0) / (x1 - x0) * (w - L - R)  # noqa: E731
+    Y = lambda v: T_ + (y1 - v) / (y1 - y0) * (h - T_ - B)  # noqa: E731
+    g = [f"<rect x='{X(hx):.1f}' y='{T_}' width='{X(x1) - X(hx):.1f}' height='{Y(hy) - T_:.1f}' fill='var(--good)' opacity='.07'/>",
+         f"<line x1='{X(hx):.1f}' x2='{X(hx):.1f}' y1='{T_}' y2='{h - B}' stroke='var(--mut)' stroke-dasharray='4 4'/>",
+         f"<line x1='{L}' x2='{w - R}' y1='{Y(hy):.1f}' y2='{Y(hy):.1f}' stroke='var(--mut)' stroke-dasharray='4 4'/>",
+         f"<line x1='{L}' x2='{w - R}' y1='{Y(0):.1f}' y2='{Y(0):.1f}' stroke='var(--line)'/>"]
+    for v in (0, 0.1, 0.2, 0.3):
+        if y0 <= v <= y1:
+            g.append(f"<text x='{L - 6}' y='{Y(v) + 4:.1f}' text-anchor='end' font-size='10' fill='var(--mut)'>{v:.0%}</text>")
+    for v in range(int(x0 // 10 * 10 + 10), 101, 10):
+        g.append(f"<text x='{X(v):.1f}' y='{h - B + 14}' text-anchor='middle' font-size='10' fill='var(--mut)'>{v}</text>")
+    lab = [("Great business, good price", X(x1) - 4, T_ + 12, "end"), ("Great business, wrong price", X(x1) - 4, h - B - 6, "end"),
+           ("Cheaper, lower quality", L + 4, T_ + 12, "start"), ("Neither", L + 4, h - B - 6, "start")]
+    g += [f"<text x='{x:.1f}' y='{y:.1f}' text-anchor='{a}' font-size='10.5' fill='var(--mut)' font-weight='600'>{esc(s_)}</text>" for s_, x, y, a in lab]
+    for p in pts:
+        cx, cy = X(p["q"]), Y(max(y0, min(y1, p["r"])))
+        fill = "var(--acc)" if p["held"] else "none"
+        g.append(f"<g><title>{esc(p['t'])}: Q {p['q']:.0f}, 5y {p['r'] * 100:.1f}%</title><circle cx='{cx:.1f}' cy='{cy:.1f}' r='4.5' fill='{fill}' stroke='var(--acc)' stroke-width='1.5'/>"
+                 f"<text x='{cx + 6:.1f}' y='{cy - 5:.1f}' font-size='9.5' fill='var(--fg)'>{esc(p['t'])}</text></g>")
+    g.append(f"<text x='{(L + w - R) / 2:.0f}' y='{h - 4}' text-anchor='middle' font-size='10.5' fill='var(--mut)'>Quality Q (business)</text>")
+    g.append(f"<text x='12' y='{(T_ + h - B) / 2:.0f}' text-anchor='middle' font-size='10.5' fill='var(--mut)' transform='rotate(-90 12 {(T_ + h - B) / 2:.0f})'>5y return a year (price)</text>")
+    return f"<svg class='qscatter' viewBox='0 0 {w} {h}' width='100%' style='max-width:{w}px'>{''.join(g)}</svg>"
+
+
 def build_quality(D: dict) -> str:
+    from .ui_verdict import tip
     rows = []
     for r in D["rows"]:
         q = quality_doc(r["ticker"])
         if q:
             rows.append((r, q))
-    def cell(s):
-        if s is None:
+    meta = {}
+    for r, q in rows:
+        qp, qd = q_previous(r["ticker"], q.get("as_of"))
+        wf = weakest_factor(q)
+        meta[r["ticker"]] = {"prev": qp, "prev_date": qd, "weak": wf}
+    def cell(s_):
+        if s_ is None:
             return "<td class='s mut'>—</td>"
-        hue = max(0, min(120, (s - 1) / 4 * 120))
-        return f"<td class='s' style='background:hsla({hue:.0f},60%,45%,.28)'>{s:g}</td>"
-    head = "<tr><th>Ticker</th><th class='n'>Q</th>" + "".join(f"<th>{FACTOR_LABEL[f]}</th>" for f in FACTORS) + "<th>Moat trend</th></tr>"
+        hue = max(0, min(120, (s_ - 1) / 4 * 120))
+        return f"<td class='s' style='background:hsla({hue:.0f},60%,45%,.28)'>{s_:g}</td>"
+    head = ("<tr><th>Ticker</th><th class='n'>" + tip("Q") + "</th>"
+            + ("" if READER else "<th class='n' title='change in Q since the previous score'>Δ Q</th>")
+            + "".join(f"<th>{tip('moat_f' if f == 'moat' else f, FACTOR_LABEL[f])}</th>" for f in FACTORS)
+            + f"<th>{tip('weakest factor', 'Weakest factor · why not higher')}</th><th>Moat trend</th><th>Scored</th></tr>")
 
     def tbl(xs):
         xs = sorted(xs, key=lambda x: -(x[0]["views"]["q"] or 0))
-        body = "".join(
-            f"<tr><td><a href='c/{r['ticker']}.html#quality'><b>{esc(r['ticker'])}</b></a> <span class='small mut'>{esc(r.get('name'))}</span></td>"
-            f"<td class='n'><b>{nm(r['views']['q'], 1)}</b></td>" + "".join(cell((q['factors'].get(f) or {}).get('score')) for f in FACTORS)
-            + f"<td class='small'>{esc(q.get('moat_trend'))}</td></tr>" for r, q in xs)
-        return f"<div class='tw'><table class='sort heat'><thead>{head}</thead><tbody>{body}</tbody></table></div>"
+        out = []
+        for r, q in xs:
+            m = meta[r["ticker"]]
+            qn, qp = r["views"]["q"], m["prev"]
+            dq = (qn - qp) if (qn is not None and qp is not None) else None
+            arrow = "" if dq is None or abs(dq) < 0.5 else (" <span class='g' title='up since the previous score'>↑</span>" if dq > 0 else " <span class='b' title='down since the previous score'>↓</span>")
+            f, sc, why = m["weak"]
+            out.append(f"<tr><td><a href='c/{r['ticker']}.html#quality'><b>{esc(r['ticker'])}</b></a> <span class='small mut'>{esc(r.get('name'))}</span></td>"
+                       f"<td class='n' data-v='{qn or 0}'><b>{nm(qn, 0)}</b>{arrow if READER else ''}</td>"
+                       + ("" if READER else (f"<td class='n {'g' if (dq or 0) >= 0.5 else 'b' if (dq or 0) <= -0.5 else 'mut'}' data-v='{dq or 0}' title='vs {esc(m['prev_date'])}'>{nm(dq, 1) if dq is not None else '—'}</td>"))
+                       + "".join(cell((q['factors'].get(x) or {}).get('score')) for x in FACTORS)
+                       + (f"<td class='small' style='min-width:220px'><b>{esc(FACTOR_LABEL.get(f, f))} {sc:g}</b> · {esc(why)}</td>" if f else "<td></td>")
+                       + f"<td class='small'>{esc(q.get('moat_trend'))}</td><td class='small mut'>{esc(q.get('as_of'))}</td></tr>")
+        return f"<div class='tw'><table class='sort heat'><thead>{head}</thead><tbody>{''.join(out)}</tbody></table></div>"
     held = [x for x in rows if x[0]["held"]]
     wl = [x for x in rows if not x[0]["held"]]
-    parts = ["<h1>Quality matrix</h1>",
-             help_text("Business quality only (not price): nine factors scored 1–5 with evidence; Q = weighted score 0–100 (avg 3.5 → 70, 4.0 → 80, 4.5 → 90). "
-                       "Holdings are grouped by sleeve; watchlist names below. Click a column to sort.")]
+    # answer first
+    avgs = []
+    for sl in ("core", "satellite", "speculative"):
+        xs = [x for x in held if x[0].get("sleeve") == sl and x[0]["views"]["q"] is not None]
+        if xs:
+            avgs.append((sl, sum(x[0]["views"]["q"] * float(x[0].get("weight") or 0) for x in xs) / (sum(float(x[0].get("weight") or 0) for x in xs) or 1)))
+    low = sorted((x for x in held if x[0].get("sleeve") != "speculative" and x[0]["views"]["q"] is not None), key=lambda x: x[0]["views"]["q"])[:3]
+    moves = sorted(((r["views"]["q"] - meta[r["ticker"]]["prev"], r["ticker"]) for r, _ in rows
+                    if r["views"]["q"] is not None and meta[r["ticker"]]["prev"] is not None and abs(r["views"]["q"] - meta[r["ticker"]]["prev"]) >= 0.5),
+                   key=lambda z: -abs(z[0]))[:3]
+    dates = sorted(str(q.get("as_of")) for _, q in rows if q.get("as_of"))
+    low_txt = ", ".join(f"{x[0]['ticker']} {x[0]['views']['q']:.0f}" for x in low)
+    concl = ("<b>Weighted quality by sleeve:</b> " + " · ".join(f"{esc(s_)} <b>{a:.0f}</b>" for s_, a in avgs)
+             + ". <span class='small mut'>(70 = solid all-round business, 80 = proven compounder, 90 = exceptional.)</span> "
+             + (f"Lowest-quality core and satellite holdings: <b>{esc(low_txt)}</b>. " if low else "")
+             + (f"Changed since the previous score: {esc(', '.join(f'{t} {d:+.1f}' for d, t in moves))}. " if moves else "")
+             + (f"<span class='small mut'>Scores dated {esc(dates[0])} to {esc(dates[-1])}.</span>" if dates else ""))
+    legend = ("<div class='small mut' style='margin:6px 0 10px'>Factor scores 1–5: "
+              + "".join(f"<span style='display:inline-block;padding:0 7px;margin:0 2px;border-radius:4px;background:hsla({max(0, min(120, (v - 1) / 4 * 120)):.0f},60%,45%,.28)'>{v}</span>" for v in (1, 2, 3, 4, 5))
+              + " · 3 = average listed company, 4 = clearly better than peers, 5 = best in class. Hover a column name for its meaning.</div>")
+    pts = [{"t": r["ticker"], "q": r["views"]["q"], "r": r["views"]["user5"] if r["views"]["user5"] is not None else r["views"]["eng5"], "held": r["held"]}
+           for r, _ in rows if r.get("sleeve") != "speculative" and r["views"]["q"] is not None
+           and (r["views"]["user5"] is not None or r["views"]["eng5"] is not None)]
+    parts = ["<h1>Quality matrix</h1>", _concl(concl),
+             help_text("Business quality only (not price): nine factors scored 1–5 with evidence; Q = weighted score 0–100 (average 3.5 → 70, 4.0 → 80, 4.5 → 90). "
+                       "Holdings are grouped by sleeve; researched watchlist names below. Click a column to sort."), legend,
+             "<details class='adv' open><summary>Quality vs expected return: is the great business at a good price?</summary>"
+             "<div class='small mut'>Each dot is a core or satellite name (filled = held, ring = watchlist). Dashed lines: Q 80 and the 15% hurdle. "
+             "Speculative names are left out (judged on their scenario model).</div>" + svg_scatter(pts) + "</details>"]
     for sl in ("core", "satellite", "speculative"):
         xs = [x for x in held if x[0].get("sleeve") == sl]
         if xs:
-            avg = sum((x[0]["views"]["q"] or 0) * float(x[0].get("weight") or 0) for x in xs) / (sum(float(x[0].get("weight") or 0) for x in xs) or 1)
+            avg = dict(avgs).get(sl, 0)
             parts.append(section(f"Holdings · {sl}", len(xs), tbl(xs), note=f"weighted Q {avg:.0f}"))
     if wl:
         parts.append(section("Watchlist (researched)", len(wl), tbl(wl), open_=False))
     n_new = sum(1 for r in D["rows"] if not r["held"] and not r.get("researched"))
     if n_new:
-        parts.append(f"<p class='small mut'>{n_new} watchlist names have no DD yet and no quality score (<a href='watchlist.html'>Watchlist</a>).</p>")
+        parts.append(f"<p class='small mut'>{n_new} watchlist names have no full research yet and no quality score (<a href='watchlist.html'>Watchlist</a>).</p>")
     return page("Quality", "".join(parts), "quality.html")
 
 
@@ -2112,15 +2718,15 @@ def build_reports(D: dict, out: Path) -> str:
 
 
 STAT_KEYS = [  # (key, label, kind) shared by Fit and Builds; kind: ret = return (coloured), pc = share, n = number
-    ("user5", "5y · the user", "ret"), ("userLR", "Long-run · the user", "ret"), ("cio5", "5y · CIO view", "ret"), ("cioLR", "Long-run · CIO", "ret"),
+    ("b5", "5y · Blended (decision)", "ret"), ("bLR", "Long-run · Blended", "ret"), ("user5", "5y · the user", "ret"), ("userLR", "Long-run · the user", "ret"), ("cio5", "5y · CIO view", "ret"), ("cioLR", "Long-run · CIO", "ret"),
     ("eng5", "5y · Engine", "ret"), ("p15", "P(>15%) · weighted avg of names", "pc"), ("q", "Quality Q", "n"),
-    ("user5_coverage", "Modelled weight", "pc"), ("share_above_hurdle", "Weight with 5y ≥ hurdle (the user)", "pc"),
+    ("user5_coverage", "Modelled weight", "pc"), ("share_above_hurdle", "Weight with blended 5y ≥ hurdle", "pc"),
     ("share_below_10_cio", "Weight with 5y < low line (CIO)", "pc"), ("top5", "Top-5 weight", "pc"), ("top10", "Top-10 weight", "pc"),
     ("hhi_eff_n", "Effective # names", "n"), ("n", "# names", "n0"),
     ("exposure.ai_hardware", "AI hardware", "pc"), ("exposure.mag7", "Magnificent 7", "pc"), ("exposure.nordic", "Nordic", "pc"),
     ("exposure.us_listed", "US-listed", "pc"), ("stale_weight", "Weight on stale prices", "pc"),
 ]
-_SECTION = {"exposure.ai_hardware": "Exposures (reported, not capped)", "user5": "Expected return", "top5": "Concentration"}
+_SECTION = {"exposure.ai_hardware": "Exposures (reported, not capped)", "b5": "Expected return", "top5": "Concentration"}
 
 
 def _sv(s: dict, k: str):
@@ -2191,12 +2797,12 @@ def build_fit(D: dict) -> str:
         fresh = (f"<span class='{'b' if (m.get('age') or 0) > th['stale_days'] else ''}'>{esc(m.get('price_date') or '—')}</span>")
         tr.append(f"<tr><td class='n'>{f['rank']}</td><td><a href='#fit-{esc(c['ticker'])}'>{esc(c['ticker'])}</a> <span class='pill {esc(c.get('sleeve'))}'>{esc(c.get('sleeve'))}</span></td>"
                   f"<td class='n'>{pc(f['weight'])}</td>{td_ret(m.get('user5'))}{td_ret(m.get('cio5'))}"
-                  f"{_dcell('user5', 'ret', dl.get('user5'))}{_dcell('cio5', 'ret', dl.get('cio5'))}{_dcell('p15', 'pc', dl.get('p15'))}{_dcell('q', 'n', dl.get('q'))}"
+                  f"{_dcell('b5', 'ret', dl.get('b5'))}{_dcell('cio5', 'ret', dl.get('cio5'))}{_dcell('p15', 'pc', dl.get('p15'))}{_dcell('q', 'n', dl.get('q'))}"
                   f"<td class='n'>{'<span class=b>' + str(nb) + '</span>' if nb else '0'} / {'<span class=w>' + str(nw) + '</span>' if nw else '0'}</td><td class='small'>{fresh}</td></tr>")
-    body.append("<h2>Ranking</h2><p class='small mut'>Forced ranking, no ties: portfolio Δ 5y on your model, then Δ CIO 5y, then Δ Q. "
+    body.append("<h2>Ranking</h2><p class='small mut'>Forced ranking, no ties: portfolio Δ blended 5y (the decision number), then Δ CIO 5y, then Δ Q. "
                 "Red / amber = count of bad / warning signals. P(&gt;15%) is a weighted average of names, not a joint portfolio probability.</p>"
                 "<div class='tw'><table class='sort'><thead><tr><th class='n'>#</th><th>Candidate</th><th class='n'>Add</th><th class='n'>5y the user</th><th class='n'>5y CIO</th>"
-                "<th class='n'>Δ port. 5y the user</th><th class='n'>Δ port. 5y CIO</th><th class='n'>Δ P(&gt;15%)</th><th class='n'>Δ Q</th>"
+                "<th class='n'>Δ port. blended 5y</th><th class='n'>Δ port. 5y CIO</th><th class='n'>Δ P(&gt;15%)</th><th class='n'>Δ Q</th>"
                 f"<th class='n'>Bad / warn</th><th>Price date</th></tr></thead><tbody>{''.join(tr)}</tbody></table></div>")
     for f in fits:
         c = f["candidate"]
@@ -2224,13 +2830,19 @@ def build_fit(D: dict) -> str:
 
 
 def build_builds(D: dict) -> str:
+    """Reference builds (Muse Part F, 2026-12-22): ui_pages.build_builds; the previous table is 'All metrics'."""
+    from .ui_pages import build_builds as _bb
+    return _bb(D)
+
+
+def build_builds_table(D: dict) -> str:
     """Builds: Current vs reference builds, each metric with its Δ vs Current, turnover, and weights with Δ.
     Reader edition: comparison only (no sizing alerts, file names or commands)."""
     from .analytics import REGION_LABEL, builds, thresholds
     th = thresholds()
     bs = builds()
     if not bs:
-        return page("Builds", "<h1>Portfolio builds</h1><p class='mut'>No holdings.</p>", "builds.html")
+        return "<p class='mut'>No holdings.</p>"
     cur, alts = bs[0], bs[1:]
     s0 = cur["stats"]
     head = ("<tr><th>Metric</th><th class='n'>Current</th>" + "".join(f"<th class='n'>{esc(b['name'])}</th><th class='n mut'>Δ</th>" for b in alts) + "</tr>")
@@ -2288,12 +2900,17 @@ def build_builds(D: dict) -> str:
           + "".join(f"<tr><td>{esc(t)}</td><td class='n'>{pc(w0.get(t)) if w0.get(t) else '—'}</td>" + "".join(
               f"<td class='n'>{pc(b['weights'].get(t)) if b['weights'].get(t) else '—'}</td>{_dcell('n_w', 'pc', b['weights'].get(t, 0) - w0.get(t, 0))}" for b in alts) + "</tr>" for t in tick)
           + "</tbody>")
-    return page("Builds", f"<h1>Portfolio builds</h1>{intro}"
-                f"<div class='tw'><table><thead>{head}</thead><tbody>{''.join(rows)}</tbody></table></div><ul class='small'>{notes}</ul>"
-                f"<details open><summary>Weights by build (sorted by largest change)</summary><div class='tw'><table class='sort'>{wt}</table></div></details>", "builds.html")
+    return (f"{intro}<div class='tw'><table><thead>{head}</thead><tbody>{''.join(rows)}</tbody></table></div><ul class='small'>{notes}</ul>"
+            f"<details><summary>Weights by build (sorted by largest change)</summary><div class='tw'><table class='sort'>{wt}</table></div></details>")
 
 
 def build_perf(D: dict) -> str:
+    """Performance (Muse Part D, 2026-12-22): ui_pages.build_perf."""
+    from .ui_pages import build_perf as _bp
+    return _bp(D)
+
+
+def build_perf_v1(D: dict) -> str:
     p = root() / "portfolio" / "perf.json"
     if not p.exists():
         return page("Performance", "<h1>Performance</h1>" + action_bar([("perf",)], "Update") + "<div class='card'>Not computed yet. Run <code>uv run expanse perf</code> (≈15 s, cached daily), "
@@ -2578,7 +3195,9 @@ def company_page(r: dict, out: Path) -> str:
     from .verdict import decision as _decision
     _dc = _decision(t, u, e, r.get("sleeve"))
     if _dc.get("view"):
-        _vt = {"playbook": "The scenario model decides for this speculative name; the DCF below is reference only.",
+        _vt = {"blend": ("The decision number is the blended return: " + esc(_dc.get("label") or "") + ". All three views are shown below; "
+                         + (esc(_dc.get("note")) + ". " if _dc.get("note") else "") + "Ranking, verdict and buy price use the blend (rule since 2026-12-22)."),
+               "playbook": "The scenario model decides for this speculative name; the DCF below is reference only.",
                "cio": ("The CIO view is the decision number on the Summary and watchlist: your model with the proposed changes applied, because "
                        "the evidence says some of your inputs need updating. " if SUM else "The CIO view is your model with the proposed changes "
                        "applied (the evidence says some inputs need updating). ") + "Your own model still drives the forced ranking until you adopt a proposal.",
@@ -2791,6 +3410,7 @@ def company_page(r: dict, out: Path) -> str:
     hdr = (actions_menu(r) if not READER else "") + hdr
     tb = "".join(f"<button data-t='{k}' onclick=\"tab('{k}',this)\" class='{'on' if i == 0 else ''}'>{lab}</button>" for i, (k, lab, _) in enumerate(tabs))
     tc = "".join(f"<div class='tab {'on' if i == 0 else ''}' id='{k}'>{c}</div>" for i, (k, _, c) in enumerate(tabs))
+    hdr += "<div id='pxBadge' class='small w' style='display:none;margin:4px 0 8px'></div>"
     return page(f"{t} · {r.get('name')}", f"{hdr}<div class='tabwrap'><div class='tabs'>{tb}</div>{tc}</div>", "", 1)
 
 

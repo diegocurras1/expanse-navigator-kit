@@ -118,6 +118,22 @@ def decision(t: str, u: dict | None, e: dict | None, sleeve: str | None) -> dict
                 out["buy_below"] = float(pb["price"]) * float(em)          # price at which the expected multiple = 1.0x
             return out
     if u:
+        # decision blend (the user 2026-12-22): You 40 / CIO 40 / Engine 20, confidence-weighted (blend.py)
+        try:
+            from .blend import blend as _bl
+            B = _bl(t, u, e)
+        except Exception:  # noqa: BLE001
+            B = {}
+        if B.get("r5") is not None:
+            m = u.get("market") or {}
+            w = u["weighted"]["central"]
+            ws = B["weights"]
+            lab = " / ".join(f"{k.replace('owner', 'You').replace('cio', 'CIO').replace('engine', 'Engine').replace('decision', 'Decision')} {100 * x:.0f}" for k, x in ws.items())
+            out.update(view="blend", label=f"Blended ({lab})", ret5=B["r5"], lr=B["lr"], price=m.get("price"), ccy=m.get("currency"),
+                       buy_below=B["buy_below"], value=w.get("value_today"), p15=(u.get("monte_carlo") or {}).get("p_gt_hurdle_5y"),
+                       note="; ".join(B.get("notes") or []) or None, weights=ws, views=B["views"])
+            return out
+    if u:
         w = u["weighted"]["central"]
         m = u.get("market") or {}
         out.update(price=m.get("price"), ccy=m.get("currency"))
@@ -285,3 +301,66 @@ def show(t: str) -> str:
     else:
         lines.append("  no verdict.yaml (expanse verdict T --draft)")
     return "\n".join(lines)
+
+
+# ------------------------------------------------------------------ derived status for holdings (2026-12-22)
+
+def monitor_health(t: str) -> dict:
+    """Thesis-test summary from monitors.yaml: {'status': broken|watch|ok|none, 'n_watch', 'n_break', 'names'}."""
+    try:
+        from .extras import monitor_rows
+        rows = monitor_rows(t)
+    except Exception:  # noqa: BLE001
+        rows = []
+    if not rows:
+        return {"status": "none", "n_watch": 0, "n_break": 0, "names": []}
+    br = [r["name"] for r in rows if r["status"] == "break_signal"]
+    wa = [r["name"] for r in rows if r["status"] == "watch"]
+    return {"status": "broken" if br else ("watch" if wa else "ok"), "n_break": len(br), "n_watch": len(wa), "names": br or wa}
+
+
+def derived_status(t: str, row: dict, dc: dict, weak_line: float = 0.10, hurdle: float = 0.15) -> tuple[str, str]:
+    """Status for a HELD name without typing anything: verdict.yaml wins when present; otherwise from the engine data.
+    broken = thesis_status broken or a break signal in monitors; speculative = its own sleeve; trim = decision 5y below
+    `weak_line` (review, never an automatic sale); add = price at or below the buy-below price; wrong_price = Q >= 80 but
+    below the hurdle; else hold. Returns (status, reason)."""
+    v = load(t)
+    if v and v.get("status") in STATUS:
+        return v["status"], "written verdict " + str(v.get("as_of") or "")
+    mh = monitor_health(t)
+    if row.get("thesis_status") == "broken" or mh["status"] == "broken":
+        return "broken", "break signal: " + ", ".join(mh["names"][:2]) if mh["names"] else "thesis marked broken"
+    if row.get("sleeve") == "speculative":
+        return "speculative", "judged on the scenario model"
+    r5 = dc.get("ret5")
+    if r5 is None:
+        return "hold", "no model yet"
+    p, b = dc.get("price"), dc.get("buy_below")
+    if r5 < weak_line:
+        return "trim", f"5y {r5 * 100:.1f}% below the {weak_line:.0%} line: review"
+    if p and b and p <= b:
+        return "add", "price at or below the buy-below price"
+    q = (row.get("views") or {}).get("q")
+    if r5 < hurdle and q is not None and q >= 80:
+        return "wrong_price", f"Q {q:.0f}, 5y {r5 * 100:.1f}% below the hurdle"
+    return "hold", f"5y {r5 * 100:.1f}%"
+
+
+def prev_ret5(t: str) -> tuple[float | None, str | None]:
+    """5y return of the previous unified run with a different date (for 'changed since last run')."""
+    import json
+    rd = company_dir(t) / "runs"
+    if not rd.exists():
+        return None, None
+    runs = sorted(p for p in rd.iterdir() if "_unified" in p.name and (p / "results.json").exists())
+    if len(runs) < 2:
+        return None, None
+    last_day = runs[-1].name[:10]
+    older = [p for p in runs if p.name[:10] < last_day]
+    if not older:
+        return None, None
+    try:
+        r = json.loads((older[-1] / "results.json").read_text())
+        return (r.get("weighted") or {}).get("central", {}).get("cagr_5y_eur"), older[-1].name[:10]
+    except Exception:  # noqa: BLE001
+        return None, None

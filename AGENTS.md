@@ -38,7 +38,11 @@ fixed sleeve sizes. AI-hardware, Nordic and US exposure are **reported, not capp
   input carries `source`, `date` and `type` (`reported | adjusted | consensus | assumption | calc`).
 - If the engine rejects an input (double-counted risk, peak margin capitalised, missing evidence),
   fix the input or justify it explicitly. Never bypass the check.
-- **Decision model = the unified DCF** (`frameworks/dcf.md` §0): your own model structure (standard 30-yr, or
+- **Decision number = the decision blend (the user 2026-12-22, `frameworks/dcf.md` §0, `profile.yaml decision_blend`):**
+  You 40 / CIO 40 / Engine 20 per name (80/20 for one fitted model), confidence-weighted (low = half weight; Base case
+  above the 90th peer percentile = one level lower). Ranking, verdicts, next euro, switch rule and buy price use it; the three
+  views stay visible. Excluding a view needs an `exclude_views:` ruling. Never compute it in prose: `uv run expanse rank`.
+- **your model = the unified DCF** (`frameworks/dcf.md` §0): your own model structure (standard 30-yr, or
   serial-acquirer 40-yr for the ACME family), with current facts, rolled forward, 25/50/25 scenarios, and a 70/30
   cross-check for serial acquirers. your judgement inputs are used unless a ruling overrides them; if unsure, use
   his. Where the Expanse evidence disagrees, record it as `contrast:` (measured, not applied). Never edit your sheet.

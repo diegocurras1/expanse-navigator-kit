@@ -103,9 +103,22 @@ The scale is **relative to quality compounders**: a solid all-round business sco
 ## 4. Valuation: three views of the same company
 *Source: `frameworks/dcf.md` §0 (unified DCF) and §1–8 (engine), `frameworks/conventions.md`, `frameworks/calibration.md`.*
 
-Each company is valued three ways and the results are always shown side by side. **Your model** decides the ranking.
+Each company is valued three ways and the results are always shown side by side. **Since 2026-12-22 the decision number is
+the blend of the three** (ruled 2026-12-22):
 
-### 4.1 Your model: the decision model ("unified DCF")
+### 4.0 The decision blend
+- **Weights:** your model 40% + CIO view 40% + independent engine 20%. Financials with one fitted model: 80/20. No CIO
+  proposals: the CIO view equals your model, so its weight goes to You. A missing view drops out.
+- **Confidence:** a view with low confidence gets half weight. A view whose Base case needs revenue growth above the 90th
+  percentile of what peers of that size achieved (the outside view) counts one confidence level lower.
+- **Exclusions:** a view is removed only with a written, dated ruling (`exclude_views:`), shown on the company and the table.
+- **Uses:** ranking (blended 5y + 0.1 × (Q − 80)), verdicts (Review under 10%, Add at or below the buy price), next euro, the
+  switch rule (≥ 3-pt gap on the blend and a thesis-break signal) and the **buy price** (the price at which the blend returns 15%).
+- **Why:** averaging independent forecasts beats any single one on average; the confidence rule stops a weak or stretched view
+  from dominating; the views are never hidden, so disagreement stays visible.
+- Speculative names are unchanged: the scenario playbook decides.
+
+### 4.1 Your model ("unified DCF"; 40% of the blend)
 - **Structure: your own Google-Sheet DCFs**, read by the system and reproduced exactly; a tab that doesn't
   reproduce is rejected.
   - **Standard (30 years):** revenue grows by your growth cases; the operating margin moves linearly from the starting
@@ -294,7 +307,7 @@ review at the next earnings or quarterly review, never an automatic trim. Next-e
 alert level.
 
 ### 6.3 Ranking and capital flows
-- **Forced ranking, no ties:** score = **your model's 5-year return (in points) + 0.1 × (Q − 80)**. Ties are broken by
+- **Forced ranking, no ties:** score = **the blended 5-year return (in points) + 0.1 × (Q − 80)** (§4.0, since 2026-12-22). Ties are broken by
   P(>15%), then quality, then ticker. Speculative is ranked separately (§5).
 - **Next euro:** the highest-ranked names that clear the 15% hurdle, have an intact thesis, and are below their sizing alert.
 - **Funding order:** plain satellites first (lowest-ranked first), then near-core satellites, then core. **Never speculative.**
@@ -342,9 +355,9 @@ and chained across them, so trades don't distort it.
 **How a decision is shown (2026-12-21).** Every researched name carries a short verdict (`companies/<T>/verdict.yaml`): a status
 (buy zone, waiting on a gate, good business at the wrong price, speculative, pass, broken; held names hold / add / trim), one action
 line, the business in three lines, three reasons to own it and three reasons not yet, what the price implies and the next dated gate.
-The watchlist and the company Summary tab show it with ONE decision number: the CIO view where it has proposals, otherwise your
-model (or the Expanse-built model), and for speculative names the scenario model's expected multiple. The buy-below price comes from
-the same view. Your own model still drives the forced ranking until you adopt a proposal. Held names without a verdict keep the
+The watchlist and the company Summary tab show it with ONE decision number: the decision blend (§4.0), and for speculative
+names the scenario model's expected multiple. The buy-below price is the price at which the blend returns 15%. The ranking uses
+the same blend. Held names without a verdict keep the
 older Overview until the next /refresh or /earnings writes one.
 
 ## 8. Research process and evidence standards
@@ -394,7 +407,8 @@ older Overview until the next /refresh or /earnings writes one.
 ## 11. Glossary
 | Term | Meaning |
 |---|---|
-| Your model / unified DCF | Your Google-Sheet DCF with today's facts; decides the ranking |
+| Your model / unified DCF | Your Google-Sheet DCF with today's facts; 40% of the decision blend |
+| Decision blend | You 40 / CIO 40 / Engine 20, confidence-weighted; decides ranking, verdicts, buy price (since 2026-12-22) |
 | CIO view | your model with every CIO proposal applied together |
 | Engine | the independent 30-year Expanse DCF; a cross-check |
 | 5y return | expected annual EUR return over 5 years, buying today and exiting at model value, probability-weighted 25/50/25 |

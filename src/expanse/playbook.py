@@ -155,9 +155,61 @@ def validate(d: dict) -> list[str]:
         m = _v(m) if m is not None else (_margin_from_build(o["margin_build"]) if o.get("margin_build") else None)
         if m is not None and m > 0.45:
             flags.append(f"{k}: 2036 net margin {m:.0%} > 45% - needs peer evidence")
+    flags += tranche_flags(d.get("tranches"))
     if float(_v(ev["severe_bear"])) < 0.10 - 1e-9 and not just.get("severe_bear"):
         flags.append("severe-bear evidence weight < 10%: speculative names carry a real failure branch")
     return flags
+
+
+# ------------------------------------------------------------------ step-buy plan (private; 2026-12-22)
+
+def tranche_flags(tr) -> list[str]:
+    """tranches: optional list of {planned: weight, done: date | null, trigger: text}. Private (never in the Navigator)."""
+    if tr is None:
+        return []
+    if not isinstance(tr, list):
+        return ["tranches must be a list of {planned, done, trigger}"]
+    out = []
+    for i, x in enumerate(tr, 1):
+        if not isinstance(x, dict) or x.get("planned") is None:
+            out.append(f"tranches[{i}]: needs planned (weight)")
+            continue
+        try:
+            float(x["planned"])
+        except (TypeError, ValueError):
+            out.append(f"tranches[{i}]: planned must be a number")
+        if x.get("done"):
+            try:
+                dt.date.fromisoformat(str(x["done"])[:10])
+            except ValueError:
+                out.append(f"tranches[{i}]: done must be a date")
+        elif not x.get("trigger"):
+            out.append(f"tranches[{i}]: a pending step needs a trigger")
+    return out
+
+
+def tranche_status(t: str) -> dict | None:
+    """{'done', 'n', 'next'} from speculative.yaml tranches, or None when no plan is written."""
+    d = load(t) or {}
+    tr = d.get("tranches")
+    if not isinstance(tr, list) or not tr:
+        return None
+    done = [x for x in tr if isinstance(x, dict) and x.get("done")]
+    nxt = next((x for x in tr if isinstance(x, dict) and not x.get("done")), None)
+    return {"done": len(done), "n": len(tr), "next": (nxt or {}).get("trigger"), "next_w": (nxt or {}).get("planned")}
+
+
+def next_milestone(x: dict | None) -> dict | None:
+    """First not-met milestone by date from a playbook result: {'id','by','test','status','days'}."""
+    if not x or not x.get("milestones"):
+        return None
+    today = dt.date.today()
+    ms = sorted(((k, m) for k, m in x["milestones"].items() if m.get("status") not in ("met",) and m.get("by")), key=lambda z: z[1]["by"])
+    if not ms:
+        return {"id": None, "by": None, "test": "all milestones met", "status": "met", "days": None}
+    k, m = ms[0]
+    return {"id": k, "by": m["by"], "test": m.get("test"), "status": m.get("status"),
+            "days": (dt.date.fromisoformat(m["by"]) - today).days, "overdue": m.get("overdue_unassessed")}
 
 
 # ------------------------------------------------------------------ scenario values

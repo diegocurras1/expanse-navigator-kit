@@ -229,7 +229,7 @@ def charts(h: dict, outdir: Path, grouped: list[dict], perf: dict | None) -> lis
     files.append(outdir / "top_holdings.png")
     # 5 performance bars vs benchmarks
     if perf and perf.get("windows"):
-        ws = list(perf["windows"].items())
+        ws = [(k, w) for k, w in perf["windows"].items() if k in ("1M", "3M", "YTD", "1Y")]   # 3Y/5Y are back-tests: not in the Corner
         fig, ax = plt.subplots(figsize=(8, 4.2), dpi=160)
         x = range(len(ws))
         series = [("Expanse Stocks", "portfolio", "#4f8cff"), ("S&P 500", "S&P 500", "#94a3b8"), ("Nasdaq-100", "Nasdaq-100", "#b48cff")]
@@ -322,9 +322,9 @@ def build(month: str | None = None, write: bool = True) -> dict:
           "e.g. ACME Class A) are excluded.*", ""]
     if perf:
         L += ["## 📈 Performance (approximate, EUR)", "", "| Window | Expanse Stocks | S&P 500 | Nasdaq-100 |", "|---|---|---|---|"]
-        for k, w in perf["windows"].items():
+        for k, w in ((k, w) for k, w in perf["windows"].items() if k in ("1M", "3M", "YTD", "1Y")):
             L.append(f"| {k} | {_pc(w.get('portfolio'))} | {_pc(w.get('S&P 500'))} | {_pc(w.get('Nasdaq-100'))} |")
-        L += ["", f"*Weights-based estimate ({perf.get('method')}), prices to {perf.get('as_of_prices')}. Official TWR / MWR figures come from "
+        L += ["", f"*Weights-based estimate (chained between snapshots; earlier periods hold the first snapshot's weights), benchmarks total return, prices to {perf.get('as_of_prices')}. Official TWR / MWR figures come from "
               "Acme.*", ""]
     if changes:
         L += ["## 🧮 What changed in my models", ""]

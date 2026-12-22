@@ -1,10 +1,21 @@
 # DCF Framework
 
-> **Since 2026-12-02 the decision model is the UNIFIED DCF (§0): your own model structures, run by the
-> engine.** Sections 1–8 describe the Expanse engine, which is kept as the cross-check column and as the fallback for
+> **Since 2026-12-02 the unified DCF (§0) is your model of record; since 2026-12-22 decisions use the blend of the
+> unified DCF, the CIO view and the engine (§0, "decision blend").** Sections 1–8 describe the Expanse engine, which is kept as the cross-check column and as the fallback for
 > companies without a tab in your workbooks.
 
-## 0. Unified DCF (decision model)
+## 0. Unified DCF (your model) and the decision blend
+
+> **Decision blend (the user, 2026-12-22).** The decision return for core and satellite names is a confidence-weighted blend
+> of the three views, kept visible side by side: **You (unified DCF) 40% + CIO view 40% + Expanse engine 20%**
+> (one fitted decision model for financials: 80/20; no CIO proposals: the CIO weight goes to You; a missing view
+> drops out). A view gets **half weight** when its confidence is low; a view whose Base case needs 5-year revenue growth
+> above the **90th percentile of peer base rates** counts one confidence level lower (the CIO view is exempt when its
+> proposals change growth). `exclude_views:` in unified.yaml removes a view only with a dated ruling, labelled wherever
+> shown. Ranking, verdicts, next euro, the switch rule and the **buy price** (the price at which the blend returns 15%,
+> solved from each view's cash flows) use the blend. Settings: `profile.yaml decision_blend`; code: `src/expanse/blend.py`.
+> Speculative names are unchanged (scenario playbook). The unified DCF below is still the model of record for your inputs.
+
 
 **Structures (your Google-Drive workbooks, read by `uv run expanse gsheet`):**
 | Structure | Mechanics | Used as main for |

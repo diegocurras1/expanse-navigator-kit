@@ -691,16 +691,18 @@ def cmd_rank(args):
     if args.json:
         _p(rk)
         return
-    print("## Core / satellite (ranking score = central 5y EUR CAGR + 0.1×(Q−80); model = unified if run, else engine)")
-    print("| # | Ticker | Sleeve | Wt | 5y (the user unified) | Long-run | CIO 5y | CIO long-run | Engine 5y | P(>15%) | Q | Score | Conf |\n"
-          "|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    print("## Core / satellite (ranking score = blended 5y EUR + 0.1×(Q−80); blend = You 40 / CIO 40 / Engine 20, confidence-weighted; the user 2026-12-22)")
+    print("| # | Ticker | Sleeve | Wt | **Blended 5y** | Blended long-run | You 5y | CIO 5y | Engine 5y | Weights N/C/E | P(>15%) | Q | Score | Conf |\n"
+          "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for r in rk["core_satellite"]:
         cio5 = pct(r.get('cio_5y_eur')) if r.get('cio_5y_eur') is not None else "="
-        ciolr = pct(r.get('cio_long_run_eur')) if r.get('cio_long_run_eur') is not None else "="
-        print(f"| {r['rank']} | {r['ticker']} | {r['sleeve']} | {r['weight']:.1%} | {pct(r['central_5y_eur'])} | "
-              f"{pct(r.get('long_run_eur'))} | {cio5} | {ciolr} | {pct(r.get('engine_5y_eur'))} | "
+        bw = r.get("blend_weights") or {}
+        ws = "/".join(f"{100 * bw.get(k, 0):.0f}" for k in (("decision", "engine") if "decision" in bw else ("owner", "cio", "engine")))
+        print(f"| {r['rank']} | {r['ticker']} | {r['sleeve']} | {r['weight']:.1%} | **{pct(r['central_5y_eur'])}** | "
+              f"{pct(r.get('long_run_eur'))} | {pct(r.get('owner_5y_eur'))} | {cio5} | {pct(r.get('engine_5y_eur'))} | {ws} | "
               f"{pct(r['p_gt_15'], 0)} | {r['quality']:.0f} | {r['score']:.2f} | {r['confidence']} |")
-    print("\nRanking uses your unified 5y (your inputs decide). CIO = with my proposed changes; '=' means no proposals.")
+    print("\nRanking uses the decision blend (profile.yaml decision_blend). A low-confidence view gets half weight; a view whose Base case needs "
+          "growth above the 90th percentile of peers is one confidence level down. '=' = no CIO proposals (its weight goes to You).")
     print("\n## Speculative (ranked separately; never a funding source unless thesis broken)")
     print("Decision model = playbook (evidence lens, 10y) where speculative.yaml exists, else the outcome tree. Score = evidence 40% + thesis health 30% + payoff 30%. Columns: 10y = evidence-lens annual return; implied = right-tail weight (Opt+MB) the price needs for 15%.")
     print("| # | Ticker | Wt | Outcome-tree 10y | Multibagger payoff | Implied P(multibagger) for 15% | P(-50%) | Thesis | Score | DCF 5y (ref) |\n|---|---|---|---|---|---|---|---|---|---|")
