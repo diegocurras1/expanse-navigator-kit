@@ -214,6 +214,57 @@ def monitors() -> list[dict]:
     return sorted(rows, key=lambda x: (ORDER[x["status"]], x["visible_by"] or "9999", x["ticker"]))
 
 
+BUCKETS = ("break_signal", "watch", "on_track", "neutral", "not_comparable", "not_measured")
+
+
+def monitor_summary(ms: list[dict] | None = None, today: dt.date | None = None) -> dict:
+    """One reconciled view of every thesis-break test (Muse Part G, 2026-12-22). Shared by the page, the Navigator and
+    the export. Every test sits in exactly one of six buckets (they sum to the total); `unclear` is a flag on top of a
+    status, never a bucket. A test is *overdue* when its due date has passed and it still has no reading."""
+    from .monitor_spec import ORDER
+    ms = monitors() if ms is None else ms
+    today = today or dt.date.today()
+    h = _holdings()
+    kind = {r["ticker"]: ("speculative" if r.get("sleeve") == "speculative" else "holding") for r in h["positions"]}
+    wl = {r["ticker"] for r in h.get("watchlist") or []}
+    weight = {r["ticker"]: float(r.get("weight") or 0) for r in h["positions"]}
+    nd = next_dates()
+    counts = {k: 0 for k in BUCKETS}
+    for m in ms:
+        counts[m["status"]] = counts.get(m["status"], 0) + 1
+        m["overdue"] = bool(m["status"] == "not_measured" and m.get("visible_by") and str(m["visible_by"])[:10] < str(today))
+    groups: dict[str, dict] = {}
+    for m in ms:
+        t = m["ticker"]
+        g = groups.setdefault(t, {"ticker": t, "kind": kind.get(t) or ("watchlist" if t in wl else "watchlist"),
+                                  "weight": weight.get(t, 0.0), "next": nd.get(t), "tests": [], "counts": {}})
+        g["tests"].append(m)
+        g["counts"][m["status"]] = g["counts"].get(m["status"], 0) + 1
+    for g in groups.values():
+        g["tests"].sort(key=lambda m: (ORDER[m["status"]], m.get("visible_by") or "9999"))
+        g["worst"] = g["tests"][0]["status"] if g["tests"] else "not_measured"
+        g["exception"] = g["worst"] in ("break_signal", "watch")
+        g["overdue"] = sum(1 for m in g["tests"] if m.get("overdue"))
+    order = sorted(groups.values(), key=lambda g: (ORDER[g["worst"]], -g["counts"].get(g["worst"], 0), -g["weight"], g["ticker"]))
+    # due list: the next check per name with open tests (calendar date first, else the earliest test due date)
+    due = []
+    for g in order:
+        open_ = [m for m in g["tests"] if m["status"] in ("watch", "break_signal", "not_measured", "not_comparable", "neutral")]
+        if not open_:
+            continue
+        d = g["next"] or min((str(m["visible_by"])[:10] for m in open_ if m.get("visible_by")), default=None)
+        if d:
+            due.append({"date": d, "ticker": g["ticker"], "kind": g["kind"], "exception": g["exception"], "from": "calendar" if g["next"] else "test due date",
+                        "n_watch": g["counts"].get("watch", 0) + g["counts"].get("break_signal", 0), "n_wait": g["counts"].get("not_measured", 0)})
+    due.sort(key=lambda x: (x["date"], x["ticker"]))
+    total = len(ms)
+    return {"total": total, "counts": counts, "sum_ok": sum(counts.values()) == total,
+            "unclear": sum(1 for m in ms if m.get("unclear")), "overdue": sum(1 for m in ms if m.get("overdue")),
+            "measured": counts["watch"] + counts["break_signal"] + counts["on_track"] + counts["neutral"],
+            "names": len(groups), "exception_names": sum(1 for g in order if g["exception"]), "groups": order, "due": due,
+            "as_of": str(today)}
+
+
 def monitor_rows(t: str, r: dict | None = None) -> list[dict]:
     from .monitor_spec import STATUS_LABEL, classify
     r = r or {}
@@ -281,7 +332,42 @@ SCENARIOS = {
                 "(per-name overrides allowed in the file). Serial acquirers take it as organic growth of the acquired base; "
                 "brokers as account growth and the margin cap. Downside only: AI winners are not modelled. Speculative names are not in this page.",
         "ai": True},
+    "combined": {
+        "label": "Combined (recession + AI capex pause + USD −10%)",
+        "note": "Recession + de-rating, the AI capex pause and USD −10% at once, in one engine pass per name (interactions included). "
+                "Where two scenarios shock the same input the shocks add (AI-hardware names: first-period growth −6 −12 = −18 pts; WACC +0.75 pt "
+                "for everyone); financials take it through their own drivers. The USD translation is applied after the run on the "
+                "North-America revenue share. Rates +1 pt is left out: the recession already carries +0.75 pt on the discount rate.",
+        "combine": ["recession", "ai_capex_pause", "usd_minus_10"]},
 }
+
+
+def _merge_ovs(lists: list[list[str]]) -> list[str]:
+    """Add shocks that hit the same input: 'shift.growth=first:-0.06' + 'shift.growth=first:-0.12' -> first:-0.18;
+    'wacc.value=+0.0075' + '+0.01' -> '+0.0175'. Different inputs are kept side by side."""
+    acc: dict[str, tuple[str, float]] = {}
+    order: list[str] = []
+    for ovs in lists:
+        for o in ovs:
+            k, v = o.split("=", 1)
+            first = v.startswith("first:")
+            x = float(v.split(":", 1)[1]) if first else float(v)
+            kk = k + ("|first" if first else "")
+            if kk not in acc:
+                order.append(kk)
+                acc[kk] = (k, 0.0)
+            acc[kk] = (k, acc[kk][1] + x)
+    out = []
+    for kk in order:
+        k, x = acc[kk]
+        x = round(x, 6)
+        if kk.endswith("|first"):
+            out.append(f"{k}=first:{x}")
+        elif k == "wacc.value":
+            out.append(f"{k}=+{x}" if x >= 0 else f"{k}={x}")
+        else:
+            out.append(f"{k}={x}")
+    return out
 
 
 def ai_exposure() -> dict:
@@ -383,47 +469,261 @@ def _stress_one(t: str, ovs: list[str]) -> dict | None:
     price = models[0][0].price
     drift = (u.get("currency") or {}).get("fx_drift_vs_eur", 0.0)
     w0 = U._weighted(models, price, drift)
-    extra = []
     if main.layout in ("equity", "nav"):
         # financial companies (2026-12-15): each scenario hits the business through its OWN drivers, consistently
         extra = _financial_stress(u, main, ovs)
-        ovs = []
-    for o in ovs:
-        k, v = o.split("=", 1)
-        if v.startswith("first:"):
-            x = float(v.split(":", 1)[1])
-            v_list = [x] + [0.0] * 12
-            if u.get("main") == "serial" and k == "shift.growth":
-                extra.append({"key": "shift.rr", "value": [round(x * 1.5, 4)] + [0.0] * 12})
-            else:
-                extra.append({"key": k, "value": v_list})
-            continue
-        if k == "wacc.value" and v.startswith("+"):
-            base_w = float(main.W1)
-            extra.append({"key": "wacc.value", "value": round(float(base_w) + float(v[1:]), 5)})
-        elif u.get("main") == "serial" and k in ("shift.growth", "shift.margin"):
-            # serial structure has no growth/margin rows: growth -> reinvestment rate, margin -> ROIC (same direction)
-            if k == "shift.growth":
-                extra.append({"key": "shift.rr", "value": round(float(v) * 1.5, 4)})
-            else:
-                extra.append({"key": "shift.roic", "value": float(v)})
-        else:
-            extra.append({"key": k, "value": float(v)})
-    # cross-check model (serial for Nordics etc.) gets the mapped shift too
-    cc = (u.get("cross_check") or {}).get("model")
-    if cc == "serial" and u.get("main") != "serial":
-        for o in list(extra):
-            if o["key"] == "shift.growth":
-                gv = o["value"]
-                extra.append({"key": "shift.rr", "value": [round(x * 1.5, 4) for x in gv] if isinstance(gv, list) else round(gv * 1.5, 4), "model": "serial"})
-            elif o["key"] == "shift.margin":
-                extra.append({"key": "shift.roic", "value": o["value"], "model": "serial"})
+    else:
+        extra = _op_stress(u, main, models, ovs)
     try:
         _, _, _, ms = U.build_models(t, u, extra)
         w1 = U._weighted(ms, price, drift)
     except Exception as e:  # noqa: BLE001
         return {"error": f"{type(e).__name__}: {e}"}
     return {"d5_0": w0["cagr_5y_eur"], "d5_1": w1["cagr_5y_eur"], "v_0": w0["value_today"], "v_1": w1["value_today"], "price": price}
+
+
+# ------------------------------------------------------------------ stressed blend (2026-12-22): every scenario on all three views
+
+def _parse_ovs(ovs: list[str]) -> dict:
+    """'shift.growth=first:-0.18', 'wacc.value=+0.0075', 'shift.margin=-0.02' -> {growth_first, wacc, margin}."""
+    out = {"growth_first": 0.0, "wacc": 0.0, "margin": 0.0, "growth_perm": 0.0}
+    for o in ovs or []:
+        k, v = o.split("=", 1)
+        if k == "shift.growth" and v.startswith("first:"):
+            out["growth_first"] += float(v.split(":", 1)[1])
+        elif k == "shift.growth":
+            out["growth_perm"] += float(v)
+        elif k == "wacc.value":
+            out["wacc"] += float(v)
+        elif k == "shift.margin":
+            out["margin"] += float(v)
+    return out
+
+
+def _engine_stress(t: str, ovs: list[str] | None = None, ai: tuple[float, float, int] | None = None, fx: float = 0.0,
+                   us: float = 0.0, first_years: int = 5) -> dict:
+    """The independent engine (assumptions.yaml) under the same scenario, in memory: growth / margin shocks on the resolved
+    per-year driver paths of every scenario, WACC added to the base rate. first_years = length of the 'first sheet period'
+    the unified shock uses (years 1..5 in most tabs), so both views lose the same years of growth."""
+    import copy as _c
+
+    from . import dcf
+    from .io import load_yaml
+    from .schema import Assumptions
+    from .scenarios import run_valuation
+    p = company_dir(t) / "assumptions.yaml"
+    if not p.exists():
+        return {"error": "no engine model"}
+    try:
+        a = Assumptions.model_validate(load_yaml(p))
+        r0 = run_valuation(a, mc=False)
+        P = _parse_ovs(ovs or [])
+        b = _c.deepcopy(a)
+        if P["wacc"]:
+            b.wacc.base.value = b.wacc.base.value + P["wacc"]
+        kw = {}
+        if P["growth_first"] and a.variant != "holdco_nav":
+            kw["growth_first"] = (P["growth_first"], first_years)
+        g_add = P["growth_perm"] + (ai[0] if ai else 0.0)
+        m_add = P["margin"] + (ai[1] if ai else 0.0)
+        ramp = ai[2] if ai else 1
+        if g_add and a.variant != "holdco_nav":
+            kw["growth"] = {"add": g_add, "ramp": ramp}
+        if m_add and a.variant != "holdco_nav":
+            kw["margin"] = {"add": m_add, "ramp": ramp}
+        with dcf.stressed(**kw):
+            r1 = run_valuation(b, mc=False)
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"{type(e).__name__}: {e}"[:120]}
+    w0, w1 = r0.weighted["central"], r1.weighted["central"]
+    v0, v1, d1 = w0["value_today"], w1["value_today"], w1["cagr_5y_eur"]
+    if fx and us:
+        v1n = v1 * (1 + fx * us)
+        d1 = (1 + d1) * ((v1n / v1) ** (1 / 5)) - 1 if v1 else d1
+        v1 = v1n
+    return {"d5_0": w0["cagr_5y_eur"], "d5_1": d1, "v_0": v0, "v_1": v1}
+
+
+def _cio_stress(t: str, ovs: list[str] | None = None, ai: tuple[float, float, int] | None = None) -> dict | None:
+    """The CIO view (unified model + every proposal) under the same scenario. None when the name has no CIO proposals (the
+    CIO view is then your model). The shocks go in as stress.* keys, which the model applies AFTER every path override,
+    so a proposal that re-anchors a path (path_base / case.* / path_tail) cannot swallow them; the rate is added to the CIO
+    model's own WACC. Sum of parts: the operating shocks hit the standard part, the bank part takes the financial mapping."""
+    from . import unified as U
+    from .sotp import parts_on
+    try:
+        u, _, _, models = U.build_models(t)
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"base: {e}"}
+    props = [c for c in (u.get("contrast") or []) if c.get("proposed") and c.get("cio") is not False]
+    if not props:
+        return None
+    pov = [o for c in props for o in (c.get("apply") or [])]
+    price = models[0][0].price
+    drift = (u.get("currency") or {}).get("fx_drift_vs_eur", 0.0)
+    try:
+        _, _, m0, ms0 = U.build_models(t, u, pov)
+        w0 = U._weighted(ms0, price, drift)
+
+        if parts_on(pov):
+            extra = []
+            for n_, m_ in m0.parts:
+                if m_.layout in ("equity", "nav"):
+                    extra += [{**o, "model": n_} for o in _financial_stress(u, m_, ovs or [])]
+                else:
+                    extra += [{**o, "model": n_} for o in _op_stress(u, m_, [(m_, 1.0)], ovs or [], ai)]
+        elif m0.layout in ("equity", "nav"):
+            extra = _financial_stress(u, m0, ovs or [])
+        else:
+            extra = _op_stress(u, m0, ms0, ovs or [], ai)
+        _, _, _, ms1 = U.build_models(t, u, pov + extra)
+        w1 = U._weighted(ms1, price, drift)
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"{type(e).__name__}: {e}"[:120]}
+    return {"d5_0": w0["cagr_5y_eur"], "d5_1": w1["cagr_5y_eur"], "v_0": w0["value_today"], "v_1": w1["value_today"]}
+
+
+def _op_stress(u: dict, main, models, ovs: list[str], ai: tuple[float, float, int] | None = None) -> list[dict]:
+    """Scenario strings -> stress.* override dicts for an operating unified model and its cross-check.
+    stress.* keys are applied AFTER every path override (path_base / path / path_tail / case.*), so an accepted ruling that
+    re-anchors a path cannot wipe the shock (bug fixed 2026-12-22: shift.growth was re-anchored away for EXMP, ACME, ACME, PRM).
+      first-period growth x  -> stress.growth {add x, years = first sheet period}   (serial: stress.rr, 1.5 x)
+      permanent margin x     -> stress.margin {add x}                                (serial: stress.roic)
+      wacc +x                -> wacc.value = model WACC + x (each model its own)
+      ai (g, m, ramp)        -> stress.growth / stress.margin phased in             (serial: stress.organic)"""
+    P = _parse_ovs(ovs or [])
+    out = []
+    for m, _w in models:
+        tag = {} if m is main else {"model": m.layout}
+        serial = m.layout == "serial"
+        per = (m.d.get("rr_cases") if serial else m.d.get("growth_cases")) or {}
+        fy = max(1, int(((per.get("periods") or [[1, 5]])[0])[1]) - int(getattr(m, "k", 0)))
+        if P["growth_first"]:
+            out.append({"key": "stress.rr" if serial else "stress.growth",
+                        "value": {"add": round(P["growth_first"] * (1.5 if serial else 1.0), 6), "ramp": 1, "years": fy}, **tag})
+        if P["growth_perm"]:
+            out.append({"key": "stress.rr" if serial else "stress.growth",
+                        "value": {"add": round(P["growth_perm"] * (1.5 if serial else 1.0), 6), "ramp": 1}, **tag})
+        if P["margin"]:
+            out.append({"key": "stress.roic" if serial else "stress.margin", "value": {"add": P["margin"], "ramp": 1}, **tag})
+        if ai and (ai[0] or ai[1]):
+            if serial:
+                if ai[0]:
+                    out.append({"key": "stress.organic", "value": {"add": ai[0], "ramp": ai[2]}, **tag})
+            else:
+                if ai[0]:
+                    out.append({"key": "stress.growth", "value": {"add": ai[0], "ramp": ai[2]}, **tag})
+                if ai[1]:
+                    out.append({"key": "stress.margin", "value": {"add": ai[1], "ramp": ai[2]}, **tag})
+        if P["wacc"]:
+            out.append({"key": "wacc.value", "value": round(float(m.W1) + P["wacc"], 5), **tag})
+    return out
+
+
+def _first_years(t: str) -> int:
+    try:
+        from . import unified as U
+        _, _, main, _ = U.build_models(t)
+        P = (main.d.get("growth_cases") or main.d.get("rr_cases") or {}).get("periods") or [[1, 5]]
+        return max(1, int(P[0][1]) - int(getattr(main, "k", 0)))
+    except Exception:  # noqa: BLE001
+        return 5
+
+
+def blend_stress(t: str, nik: dict, cio: dict | None, eng: dict | None) -> dict:
+    """Stressed decision blend for one name: each view's stressed 5y = its fresh base + its own stress delta (so a stale
+    stored run cannot leak into the delta), combined with the name's decision-blend weights (blend.weights_for: confidence
+    halving and exclusions included). Views that failed drop out and the rest renormalise."""
+    from .blend import views_of, weights_for
+    from .ui import latest_runs
+    u, e, _, _ = latest_runs(t)
+    vs = views_of(t, u, e)
+    w, _ = weights_for(t, vs)
+    st = {"owner": nik, "decision": nik, "cio": cio if cio is not None else None, "engine": eng}
+    num0 = num1 = den = 0.0
+    used = {}
+    floored: list[str] = []
+    for k, wk in w.items():
+        x = st.get(k)
+        if x is None and k == "cio":
+            x = nik                         # no proposals: the CIO view is your model
+        if not x or "error" in x or x.get("d5_0") is None:
+            continue
+        d1 = x.get("d5_1")
+        if d1 is None or d1 != d1 or (x.get("v_1") is not None and x["v_1"] <= 0) or d1 < -1.0:
+            # the view's stressed value is zero or negative: no return exists; floored at a total loss (−100% a year
+            # is not meaningful, so the 5y return is floored at −100% over the period's annual rate = −1.0)
+            d1 = -1.0
+            floored.append(k)
+        b5 = vs[k]["r5"]
+        num0 += wk * b5
+        num1 += wk * max(-1.0, b5 + (d1 - x["d5_0"]))
+        den += wk
+        used[k] = round(wk, 4)
+    if not den:
+        return {"b5_0": None, "b5_1": None, "weights": {}, "floored": floored}
+    return {"b5_0": num0 / den, "b5_1": num1 / den, "weights": used, "floored": floored}
+
+
+def _scenario_inputs(sc: dict, r: dict) -> tuple[list[str], tuple | None, float]:
+    """(override strings, ai (g, m, ramp) or None, fx) that one scenario applies to one holding."""
+    if "combine" in sc:
+        parts = [SCENARIOS[k] for k in sc["combine"]]
+        return _merge_ovs([p["ov"] for p in parts if "ov" in p and p["who"](r)]), None, sum(p.get("fx", 0.0) for p in parts)
+    if "fx" in sc:
+        return [], None, sc["fx"]
+    if sc.get("ai"):
+        AX = ai_exposure()
+        ax = AX["names"].get(r["ticker"]) or {"growth": 0.0, "margin": 0.0}
+        return [], ((ax["growth"], ax["margin"], AX["ramp"]) if (ax["growth"] or ax["margin"]) else None), 0.0
+    return (sc["ov"] if sc["who"](r) else []), None, 0.0
+
+
+def _fx_after(x: dict | None, fx: float, us: float) -> dict | None:
+    if not x or "error" in x or not fx or not us:
+        return x
+    v1 = x["v_1"] * (1 + fx * us)
+    d1 = (1 + x["d5_1"]) * ((v1 / x["v_1"]) ** (1 / 5)) - 1 if x["v_1"] else x["d5_1"]
+    return {**x, "v_1": v1, "d5_1": d1}
+
+
+def _blend_rows(sc: dict, rows: list[dict], h: dict, geo: dict) -> None:
+    """Adds cio_*, eng_*, b5_0 / b5_1 to every modelled row. Unaffected names: every view unchanged."""
+    pos = {r["ticker"]: r for r in h["positions"]}
+    for x in rows:
+        if x.get("skipped"):
+            continue
+        t = x["ticker"]
+        ovs, ai, fx = _scenario_inputs(sc, pos[t])
+        us = float((geo.get(t) or {}).get("north_america") or 0) * 0.95
+        if x.get("unaffected") or (not ovs and not ai and not (fx and us)):
+            nik = {"d5_0": 0.0, "d5_1": 0.0, "v_0": 1.0, "v_1": 1.0}
+            c = e = nik
+        else:
+            nik = {"d5_0": x["d5_0"], "d5_1": x["d5_1"], "v_0": 1.0, "v_1": 1.0 + x["value_move"]}
+            if ovs or ai:
+                c = _fx_after(_cio_stress(t, ovs, ai), fx, us)
+                e = _engine_stress(t, ovs, ai, fx, us, first_years=_first_years(t))
+            else:                                   # translation only: the same value move on every view
+                c = e = None
+                from .ui import latest_runs
+                from .blend import views_of
+                u_, e_, _, _ = latest_runs(t)
+                vs = views_of(t, u_, e_)
+                f = 1 + fx * us
+                mk = lambda r5: {"d5_0": r5, "d5_1": (1 + r5) * f ** 0.2 - 1, "v_0": 1.0, "v_1": f}  # noqa: E731
+                c = mk(vs["cio"]["r5"]) if "cio" in vs and vs["cio"].get("r5") is not None else None
+                e = mk(vs["engine"]["r5"]) if "engine" in vs and vs["engine"].get("r5") is not None else None
+        b = blend_stress(t, nik, c, e)
+        for k, y in (("cio", c), ("eng", e)):
+            if y and "error" not in y and y.get("d5_0") is not None:
+                x[f"{k}_d5_delta"] = y["d5_1"] - y["d5_0"]
+                x[f"{k}_value_move"] = (y["v_1"] / y["v_0"] - 1) if y.get("v_0") else None
+            elif y and "error" in y:
+                x[f"{k}_error"] = y["error"][:80]
+        x["b5_0"], x["b5_1"], x["b_weights"] = b["b5_0"], b["b5_1"], b["weights"]
+        if b.get("floored"):
+            x["b_floored"] = b["floored"]          # views whose stressed value is <= 0: 5y floored at -100%
 
 
 def stress(key: str) -> dict:
@@ -438,6 +738,28 @@ def stress(key: str) -> dict:
         w = float(r["weight"])
         if r.get("sleeve") == "speculative" or not (company_dir(t) / "unified.yaml").exists():
             rows.append({"ticker": t, "weight": w, "sleeve": r.get("sleeve"), "skipped": "speculative / no unified model"})
+            continue
+        if "combine" in sc:
+            parts = [SCENARIOS[k] for k in sc["combine"]]
+            ovs = _merge_ovs([p["ov"] for p in parts if "ov" in p and p["who"](r)])
+            fx = sum(p.get("fx", 0.0) for p in parts)
+            x = _stress_one(t, ovs) if ovs else None
+            if x is None:
+                from .ui import latest_runs, views
+                u, e, _, _ = latest_runs(t)
+                v = views(u, e)
+                if v.get("user5") is None or not v.get("value"):
+                    rows.append({"ticker": t, "weight": w, "sleeve": r.get("sleeve"), "skipped": "no run"})
+                    continue
+                x = {"d5_0": v["user5"], "d5_1": v["user5"], "v_0": v["value"], "v_1": v["value"]}
+            if "error" in x:
+                rows.append({"ticker": t, "weight": w, "sleeve": r.get("sleeve"), "skipped": x["error"][:80]})
+                continue
+            us = float((geo.get(t) or {}).get("north_america") or 0) * 0.95
+            v1 = x["v_1"] * (1 + fx * us)
+            d5_1 = (1 + x["d5_1"]) * ((v1 / x["v_1"]) ** (1 / 5)) - 1 if x["v_1"] else x["d5_1"]
+            rows.append({"ticker": t, "weight": w, "sleeve": r.get("sleeve"), "d5_0": x["d5_0"], "d5_1": d5_1,
+                         "value_move": v1 / x["v_0"] - 1, "usd_share": us, "overrides": ovs})
             continue
         if "fx" in sc:
             us = float((geo.get(t) or {}).get("north_america") or 0) * 0.95
@@ -475,9 +797,12 @@ def stress(key: str) -> dict:
             continue
         rows.append({"ticker": t, "weight": w, "sleeve": r.get("sleeve"), "d5_0": x["d5_0"], "d5_1": x["d5_1"],
                      "value_move": x["v_1"] / x["v_0"] - 1})
+    # stressed blend (2026-12-22): the same scenario on the CIO view and the independent engine, then the decision blend
+    _blend_rows(sc, rows, h, geo)
     # aggregate over core+satellite modelled names (unaffected names keep their base)
     from .ui import latest_runs, views
     tot0 = tot1 = wsum = vm = 0.0
+    bw = b0 = b1 = 0.0
     by: dict[str, dict] = {}
     for x in rows:
         if x.get("skipped"):
@@ -494,14 +819,29 @@ def stress(key: str) -> dict:
         tot1 += w * x["d5_1"]
         vm += w * x["value_move"]
         wsum += w
+        if x.get("b5_0") is not None and x.get("b5_1") is not None:
+            bw += w
+            b0 += w * x["b5_0"]
+            b1 += w * x["b5_1"]
         b = by.setdefault(x["sleeve"], {"w": 0.0, "d0": 0.0, "d1": 0.0, "vm": 0.0})
         b["w"] += w
         b["d0"] += w * x["d5_0"]
         b["d1"] += w * x["d5_1"]
         b["vm"] += w * x["value_move"]
-    res = {"key": key, "label": sc["label"], "note": sc["note"], "rows": rows, "covered_weight": wsum,
+    if "combine" in sc:
+        ovx = {"merged": _merge_ovs([SCENARIOS[k]["ov"] for k in sc["combine"] if "ov" in SCENARIOS[k]]) + ["(AI-hardware names only: + AI capex pause growth)"],
+               "fx_after": sum(SCENARIOS[k].get("fx", 0.0) for k in sc["combine"]), "parts": sc["combine"]}
+    elif "fx" in sc:
+        ovx = {"fx": sc["fx"], "on": "north_america revenue share x 0.95 (portfolio/geography.yaml)"}
+    elif sc.get("ai"):
+        ovx = {"from": "portfolio/ai_exposure.yaml tiers (growth / margin, phased in)"}
+    else:
+        ovx = {"overrides": sc.get("ov") or []}
+    res = {"key": key, "label": sc["label"], "note": sc["note"], "rows": rows, "covered_weight": wsum, "overrides": ovx,
+           "run_at": dt.datetime.now().isoformat(timespec="seconds"),
            "d5_0": tot0 / wsum if wsum else None, "d5_1": tot1 / wsum if wsum else None,
            "value_move": vm / wsum if wsum else None,
+           "b5_0": b0 / bw if bw else None, "b5_1": b1 / bw if bw else None, "blend_covered_weight": bw,
            "by_sleeve": {k: {"weight": b["w"], "d5_0": b["d0"] / b["w"], "d5_1": b["d1"] / b["w"], "value_move": b["vm"] / b["w"]}
                          for k, b in by.items() if b["w"]}}
     return res

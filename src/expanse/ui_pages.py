@@ -159,6 +159,11 @@ function bdTable(){const B=window.BD,k=window.BDK,q=((document.getElementById('b
 """
 
 
+def _views_box(ui, open_: bool = False) -> str:
+    from .ui_copy import views_box, views_example
+    return views_box("You" if ui.READER else "your", open_=open_, example=views_example())
+
+
 def _ui():
     from . import ui
     return ui
@@ -259,7 +264,7 @@ def build_speculative(D: dict) -> str:
     c10 = S.get("cagr_10y_eur")
     stance = (f"<b>your conviction:</b> these become category leaders. The {tip('conviction view')} sizes each position; the "
               f"{tip('evidence view')} — what the facts support today — decides any add. Missed milestones revert the conviction weights.")
-    body = [phead("Speculative sleeve", f"{len(names)} names · scenario runs as of <b>{_esc(asof)}</b> · 10-year scenario model, EUR · no DCF headline", stance)]
+    body = [phead("Speculative sleeve", f"{len(names)} names · scenario runs as of <b>{_esc(asof)}</b> · 10-year scenario model, EUR · no DCF headline (<a href='guide.html#views'>why the three DCF views don't decide here</a>)", stance)]
     k4 = ("Next milestone", "—", "", "")
     tl = spec_timeline(names)
     if R:
@@ -529,7 +534,7 @@ def build_watchlist(D: dict) -> str:
     stance = (f"{len(nb)} name{'s' if len(nb) != 1 else ''} in the buy zone" + (f" ({', '.join(nb)})" if nb else "")
               + f"; {len(ng)} wait on a dated gate; {len(cnt.get('wrong_price', []))} are good businesses at the wrong price"
               + (f"; {', '.join(gl)} blocked whatever the model says" if gl else "") + ".")
-    body = [phead("Watchlist", f"{len(res) + len(new)} names · {len(res)} researched · {len(new)} triage · as of <b>{asof}</b> · decision number = the blend (You 40 / CIO 40 / Engine 20)", stance),
+    body = [phead("Watchlist", f"{len(res) + len(new)} names · {len(res)} researched · {len(new)} triage · as of <b>{asof}</b> · decision number = the blend (You 40 / CIO 40 / Engine 20) · <a href='guide.html#views'>what the three views are</a>", stance),
             kstrip([("Watchlist", str(len(res) + len(new)), "", f"{len(res)} researched · {len(new)} triage"),
                     ("Buy zone", str(len(nb)), "x-g" if nb else "", _esc(", ".join(nb)) or "none"),
                     ("Waiting on a gate", str(len(ng)), "", _esc(", ".join(ng)) or "none"),
@@ -737,6 +742,7 @@ def build_models(D: dict) -> str:
                     ("Decision-grade", str(len(M) - nspec), "", f"{nspec} speculative = cross-check only"),
                     ("Wide spread > 15pp", str(nwide), "x-w" if nwide else "", "like-for-like views disagree: look first"),
                     ("Need an update", str(nst), "x-w" if nst else "", "stale run or missing facts")]),
+            _views_box(ui, open_=True),
             "<div class='small mut' style='margin:-4px 0 8px'><span class='vk n'></span>You / decision model <span class='vk c'></span>CIO view "
             "<span class='vk e'></span>Engine · dot = 5y a year, one shared scale −35% to +50% (◂ ▸ = beyond the edge), tick = 15% hurdle</div>",
             "<div class='ctrls'><input id='mtQ' type='search' placeholder='Search ticker, name, sector' oninput='mtApply()'>"

@@ -645,6 +645,7 @@ READER_GROUPS = [
     ("Portfolio", [("index.html", "Portfolio", "▦"), ("speculative.html", "Speculative", "◈"), ("builds.html", "Reference builds", "⧉"),
                    ("perf.html", "Performance", "↗"), ("stress.html", "Stress", "⚡")]),
     ("Analysis", [("models.html", "DCF models", "∑"), ("quality.html", "Quality", "★"), ("watchlist.html", "Watchlist", "◎")]),
+    ("Research", [("monitors.html", "Monitors", "◉"), ("news.html", "News", "☰")]),
     ("About", [("framework.html", "Investing framework", "§"), ("kit.html", "Build your own", "🧭"), ("guide.html", "Navigator guide", "?"),
                ("about.html", "About & disclaimers", "ⓘ")]),
 ]
@@ -1356,7 +1357,7 @@ def dash_header(rows, OS, ow, dep) -> str:
            + f"<div class='small mut' style='margin-top:4px'>Blend = You 40 / CIO 40 / Engine 20 per name (80/20 with one decision model), "
            f"a view at half weight when its confidence is low or its Base case needs growth above the 90th percentile of peers "
            f"({R.get('n_adjusted', 0)} names adjusted). Ranking, verdicts and buy prices use it (rule since 2026-12-22). "
-           f"Flat 40/40/20 of the three averages: {pc(R.get('flat_blend_5y'))}.</div></div>")
+           f"Flat 40/40/20 of the three averages: {pc(R.get('flat_blend_5y'))}. <a href='guide.html#views'>What the three views are →</a></div></div>")
     # sleeves
     sw = {}
     for r in rows:
@@ -1438,6 +1439,9 @@ CSS += DASH_CSS
 from .ui_pages import CSS as _PCSS, JS as _PJS  # noqa: E402  section pages (Muse B–F, 2026-12-22)
 CSS += _PCSS
 JS += _PJS
+from .ui_sections import CSS as _SCSS, JS as _SJS  # noqa: E402  section pages (Muse G–J, 2026-12-22)
+CSS += _SCSS
+JS += _SJS
 
 
 def build_index(D: dict) -> str:
@@ -1931,6 +1935,12 @@ def _news_row(x: dict, show_ticker: bool = True, pre: str = "") -> str:
 
 
 def build_news(D: dict) -> str:
+    """News (Muse Part I, 2026-12-22): ui_sections.build_news."""
+    from .ui_sections import build_news as _bn
+    return _bn(D)
+
+
+def build_news_old(D: dict) -> str:
     from .news import load
     d = load()
     items = d.get("items") or []
@@ -2036,6 +2046,11 @@ def build_framework(D: dict) -> str:
     return page("Framework", f"{meta}<div class='md fw card'>{html_}</div>", "framework.html")
 
 
+def _views_guide() -> str:
+    from .ui_copy import views_box, views_example
+    return views_box("You" if READER else "your", open_=True, example=views_example(), title="your model, the CIO view and the engine")
+
+
 def build_guide(D: dict) -> str:
     """How-to and reference: what each button does, where it lives, when to use it; what every number means."""
     howto = [
@@ -2102,8 +2117,9 @@ def build_guide(D: dict) -> str:
             "<div class='card' style='margin:10px 0'><b>Your investing framework</b> — objectives, quality, valuation, speculative, portfolio construction, "
             "when to act, research and risk, in one reference: <a href='framework.html'><b>open the Investing framework →</b></a> "
             "<span class='small mut'>(rendered from frameworks/investing_framework.md)</span></div>"
-            "<div class='toc small'><a href='#howto'>How to…</a><a href='#actions'>Every button</a><a href='#glossary'>What the numbers mean</a><a href='#rules'>Decision rules</a>"
+            "<div class='toc small'><a href='#views'>The three views</a><a href='#howto'>How to…</a><a href='#actions'>Every button</a><a href='#glossary'>What the numbers mean</a><a href='#rules'>Decision rules</a>"
             "<a href='framework.html'>Investing framework</a></div>"
+            f"<h2 id='views'>The three valuation views and the decision blend</h2>{_views_guide()}"
             f"<h2 id='howto'>How to…</h2>{H}"
             f"<h2 id='actions'>Every button</h2><div class='tw'><table><thead><tr><th>Button · where</th><th>What it does</th><th>When to use it</th><th>Time</th>"
             f"<th>What it writes · terminal equivalent</th></tr></thead><tbody>{A}</tbody></table></div>"
@@ -2143,6 +2159,13 @@ MON_HELP = ("<b>What this is for.</b> Each name carries tests written in advance
 
 
 def build_monitors(D: dict) -> str:
+    """Monitors (Muse Part G, 2026-12-22): ui_sections.build_monitors."""
+    from .ui_sections import build_monitors as _bm
+    return _bm(D)
+
+
+def build_monitors_table(D: dict) -> str:
+    """The previous flat table (kept for reference; not linked)."""
     from collections import Counter
 
     from .extras import monitors
@@ -2200,6 +2223,12 @@ def build_changes(D: dict) -> str:
 
 
 def build_stress(D: dict) -> str:
+    """Stress (Muse Part H, 2026-12-22): ui_sections.build_stress; the previous page body is 'Value move by name' (folded)."""
+    from .ui_sections import build_stress as _bs
+    return _bs(D)
+
+
+def build_stress_old(D: dict, parts_only: bool = False) -> str:
     p = root() / "portfolio" / "stress.json"
     if not p.exists():
         return page("Stress", "<h1>Portfolio stress</h1><div class='card'>Not computed yet" + ("" if READER else ": <code>uv run expanse pstress</code> (a few seconds)") + ".</div>", "stress.html")
@@ -2221,6 +2250,8 @@ def build_stress(D: dict) -> str:
                     f"<td class='n small'>{pc((bs.get('core') or {}).get('value_move'), 1, True)}</td><td class='n small'>{pc((bs.get('satellite') or {}).get('value_move'), 1, True)}</td>"
                     f"<td class='small'>{esc(wl)}</td></tr>")
     body.append("</tbody></table>")
+    if parts_only:
+        body = []
     # per-name matrix
     names = [x["ticker"] for x in next(iter(S["scenarios"].values()))["rows"] if not x.get("skipped")]
     short = {"ai_disruption": "AI disruption"}
@@ -2255,6 +2286,8 @@ def build_stress(D: dict) -> str:
             "A stress, not a forecast: no model is changed.")
             + "<div class='tw'><table class='sort'><thead><tr><th>Ticker</th><th>Tier</th><th class='n'>Shock g / m (pts)</th><th class='n'>5y now</th>"
               "<th class='n'>5y stressed</th><th class='n'>Δ pts</th><th class='n'>Value move</th><th>Why</th></tr></thead><tbody>" + "".join(tr_) + "</tbody></table></div>")
+    if parts_only:
+        return "".join(body)
     return page("Stress", "".join(body), "stress.html")
 
 
@@ -2450,6 +2483,12 @@ def svg_scatter(pts: list[dict], w: int = 640, h: int = 340, hx: float = 80, hy:
 
 
 def build_quality(D: dict) -> str:
+    """Quality (Muse Part J, 2026-12-22): ui_sections.build_quality; the previous sleeve tables stay folded (private)."""
+    from .ui_sections import build_quality as _bq
+    return _bq(D)
+
+
+def build_quality_old(D: dict, parts_only: bool = False) -> str:
     from .ui_verdict import tip
     rows = []
     for r in D["rows"]:
@@ -2512,6 +2551,15 @@ def build_quality(D: dict) -> str:
     pts = [{"t": r["ticker"], "q": r["views"]["q"], "r": r["views"]["user5"] if r["views"]["user5"] is not None else r["views"]["eng5"], "held": r["held"]}
            for r, _ in rows if r.get("sleeve") != "speculative" and r["views"]["q"] is not None
            and (r["views"]["user5"] is not None or r["views"]["eng5"] is not None)]
+    if parts_only:
+        parts = [legend]
+        for sl in ("core", "satellite", "speculative"):
+            xs = [x for x in held if x[0].get("sleeve") == sl]
+            if xs:
+                parts.append(section(f"Holdings · {sl}", len(xs), tbl(xs), note=f"weighted Q {dict(avgs).get(sl, 0):.0f}", open_=False))
+        if wl:
+            parts.append(section("Watchlist (researched)", len(wl), tbl(wl), open_=False))
+        return "".join(parts)
     parts = ["<h1>Quality matrix</h1>", _concl(concl),
              help_text("Business quality only (not price): nine factors scored 1–5 with evidence; Q = weighted score 0–100 (average 3.5 → 70, 4.0 → 80, 4.5 → 90). "
                        "Holdings are grouped by sleeve; researched watchlist names below. Click a column to sort."), legend,
@@ -3095,15 +3143,15 @@ def company_page(r: dict, out: Path) -> str:
                                "weights), not on the DCF. Rules: buy in steps; " + ("" if READER else "adds only if the add test passes; ")
                                + "no valuation trims; exit only on a thesis break."))
         else:
-            O.append(help_text({"user": "Your model = your Google-sheet DCF updated to today's facts (price, shares, debt, cash, actual 2026 base); your judgement inputs are kept. The ranking uses this number.",
-                                "expanse": "You have no sheet tab for this name, so Expanse built the model in your structure (30-year growth × margin or serial). The ranking uses this number.",
-                                "broker": "A broker is not valued like an industrial company: revenue comes from client balances × the interest spread (which moves with rates), commissions per account and fees; costs grow with the franchise; growth in required regulatory capital is retained, not paid out. Expanse built this broker model (broker.yaml) and shows it in your 30-year structure. The ranking uses this number.",
-                                "bank": "A digital bank is not valued like an industrial company: revenue comes from customers × credit book and deposits per customer, the credit yield and the float on deposits (both move with the policy rate) and fees; funding cost, credit losses (cost of risk) and cost to serve are the costs; the equity required to grow the credit book is retained, not paid out. Expanse built this bank model (bank.yaml) and shows it in your 30-year structure. The ranking uses this number.",
-                                "holdco": "A holding company is valued on the look-through owner earnings of what it owns, segment by segment (listed stakes, unlisted subsidiaries, an insurer's spread on its assets, realised carried interest), less central costs; growth in each segment needs reinvestment at that segment's return (and the insurer needs capital), which is retained. Debt and preferreds stay in the equity bridge. Expanse built this holding-company model (holdco.yaml) in your 30-year structure; the market-NAV engine is the cross-check. The ranking uses this number.",
-                                "bank_distributable": "One decision model fitted to a bank: net income less the equity the bank must hold as its risk-weighted assets grow (CET1 target), discounted at the cost of equity, with the terminal value on a normalised return on equity. Deposits are funding and the loan book is the product, so there is no working capital and no WACC. A residual-income version must give the same value. The ranking uses this number.",
-                                "broker_owner_earnings": "One decision model fitted to a broker: fully taxed net income less the regulatory capital consumed by balance growth, discounted at the cost of equity; all excess capital above the buffer counts as value today. Client cash and margin balances are not working capital. The ranking uses this number.",
-                                "holdco_de": "One decision model fitted to this holding company: distributable earnings by segment (fees, insurance spread, partnership distributions, carry over a cycle) after central costs, corporate interest, preferred dividends and tax, discounted at the cost of equity, with the structural discount as its own line. The net-asset-value engine is the cross-check. The ranking uses this number.",
-                                "holdco_nav_compounding": "One decision model fitted to an investment company: the return is NAV-per-share growth (look-through earnings growth at a constant multiple, dividends received, less costs, interest and the dividend paid) plus dividends plus the change in the discount; value today = NAV × (1 − assumed discount). The ranking uses this number.",
+            O.append(help_text({"user": "Your model = your Google-sheet DCF updated to today's facts (price, shares, debt, cash, actual 2026 base); your judgement inputs are kept. It is 40% of the decision blend (with the CIO view 40% and the engine 20%).",
+                                "expanse": "You have no sheet tab for this name, so Expanse built the model in your structure (30-year growth × margin or serial). It takes the place of your model: 40% of the decision blend.",
+                                "broker": "A broker is not valued like an industrial company: revenue comes from client balances × the interest spread (which moves with rates), commissions per account and fees; costs grow with the franchise; growth in required regulatory capital is retained, not paid out. Expanse built this broker model (broker.yaml) and shows it in your 30-year structure. It takes the place of your model in the decision blend.",
+                                "bank": "A digital bank is not valued like an industrial company: revenue comes from customers × credit book and deposits per customer, the credit yield and the float on deposits (both move with the policy rate) and fees; funding cost, credit losses (cost of risk) and cost to serve are the costs; the equity required to grow the credit book is retained, not paid out. Expanse built this bank model (bank.yaml) and shows it in your 30-year structure. It takes the place of your model in the decision blend.",
+                                "holdco": "A holding company is valued on the look-through owner earnings of what it owns, segment by segment (listed stakes, unlisted subsidiaries, an insurer's spread on its assets, realised carried interest), less central costs; growth in each segment needs reinvestment at that segment's return (and the insurer needs capital), which is retained. Debt and preferreds stay in the equity bridge. Expanse built this holding-company model (holdco.yaml) in your 30-year structure; the market-NAV engine is the cross-check. It takes the place of your model in the decision blend.",
+                                "bank_distributable": "One decision model fitted to a bank: net income less the equity the bank must hold as its risk-weighted assets grow (CET1 target), discounted at the cost of equity, with the terminal value on a normalised return on equity. Deposits are funding and the loan book is the product, so there is no working capital and no WACC. A residual-income version must give the same value. It is 80% of the decision blend (the engine is the other 20%).",
+                                "broker_owner_earnings": "One decision model fitted to a broker: fully taxed net income less the regulatory capital consumed by balance growth, discounted at the cost of equity; all excess capital above the buffer counts as value today. Client cash and margin balances are not working capital. It is 80% of the decision blend (the engine is the other 20%).",
+                                "holdco_de": "One decision model fitted to this holding company: distributable earnings by segment (fees, insurance spread, partnership distributions, carry over a cycle) after central costs, corporate interest, preferred dividends and tax, discounted at the cost of equity, with the structural discount as its own line. The net-asset-value engine is the cross-check. It is 80% of the decision blend (the engine is the other 20%).",
+                                "holdco_nav_compounding": "One decision model fitted to an investment company: the return is NAV-per-share growth (look-through earnings growth at a constant multiple, dividends received, less costs, interest and the dividend paid) plus dividends plus the change in the discount; value today = NAV × (1 − assumed discount). It is 80% of the decision blend (the engine is the other 20%).",
                                 "engine": "Valued with the Expanse engine only (e.g. a holding company valued on net asset value); there is no unified DCF."}[src]
                                + " <a href='../guide.html#glossary'>What these numbers mean</a>."))
     else:
@@ -3198,9 +3246,7 @@ def company_page(r: dict, out: Path) -> str:
         _vt = {"blend": ("The decision number is the blended return: " + esc(_dc.get("label") or "") + ". All three views are shown below; "
                          + (esc(_dc.get("note")) + ". " if _dc.get("note") else "") + "Ranking, verdict and buy price use the blend (rule since 2026-12-22)."),
                "playbook": "The scenario model decides for this speculative name; the DCF below is reference only.",
-               "cio": ("The CIO view is the decision number on the Summary and watchlist: your model with the proposed changes applied, because "
-                       "the evidence says some of your inputs need updating. " if SUM else "The CIO view is your model with the proposed changes "
-                       "applied (the evidence says some inputs need updating). ") + "Your own model still drives the forced ranking until you adopt a proposal.",
+               "cio": "The CIO view decides for this name (no blend could be formed).",
                "unified": "Your model decides (no CIO proposals on this name)." if _dc.get("label") == "your model" else
                           "The Expanse-built model in your structure decides (you have no sheet tab for this name).",
                "engine": "Only the Expanse engine exists for this name."}[_dc["view"]]
@@ -3222,8 +3268,8 @@ def company_page(r: dict, out: Path) -> str:
         if opt:
             _V_SPEC_DCF = sum(1 for _ in V)
         _tv_d = _live_view(t, 'user')
-        V.append("<h3>Three views of the same company</h3>" + help_text("Your model = your sheet rolled to today's facts. CIO view = your model with the CIO's proposals applied (read-only). "
-                                                                        "Engine = an independent cross-check with a different structure. The box above says which one decides."))
+        from .ui_copy import views_box as _vbox
+        V.append("<h3>Three views of the same company</h3>" + _vbox("You" if READER else "your", pre="../"))
         V.append("<div class='tw'><table><thead><tr><th>View</th><th class='n'>5y return / yr</th><th class='n'>Long-run</th><th class='n'>Value / share</th><th class='n'>vs price</th><th>What it is</th></tr></thead><tbody>"
                  f"<tr data-live data-t='{esc(t)}' data-run='{(_tv_d.get('price') or 0)}' data-val='{w['value_today']}' data-vec='{esc(json.dumps(_tv_d.get('vectors') or {}))}'><td><b>Your model</b></td><td class='n' data-k='c5'>{pc(w['cagr_5y_eur'])}</td><td class='n'>{pc(u.get('irr_long_run_eur'))}</td><td class='n'>{nm(w['value_today'], 2)}</td><td class='n' data-k='up'>{pc(w['upside_to_value'], 0, True)}</td>"
                  "<td class='small mut'>your sheet + today's facts</td></tr>"

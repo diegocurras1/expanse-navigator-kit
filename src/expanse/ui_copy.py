@@ -117,9 +117,13 @@ ACTIONS = {
 }
 
 GLOSSARY = [
+    ("Decision blend (the decision number)", "your model 40% + CIO view 40% + engine 20% for each name (80/20 for financials with one fitted "
+     "model), a view's weight halved when its confidence is low. The ranking, verdicts, buy price, next euro and switch rule use it. "
+     "Speculative names are decided by their scenario model instead."),
     ("the user unified (your model)", "Your own DCF from your Google sheet, rolled to today's facts (price, shares, debt, cash, actual 2026 base). "
-     "Your judgement inputs are kept. This view decides the ranking."),
-    ("CIO view", "Your model with all of the CIO's proposed changes applied together. '=' means there are no proposals, so it equals your model."),
+     "Your judgement inputs are kept. 40% of the decision blend."),
+    ("CIO view", "Your model with all of the CIO's proposed changes applied together. '=' means there are no proposals, so it equals your model "
+     "(and its 40% goes to your model). 40% of the decision blend."),
     ("Your model — what is updated", "Facts only: price, diluted shares, debt, cash, other claims (minorities, earn-outs), FX, WACC weights at "
      "today's market values, the actual 2026 base year, and the starting margin (latest reported, on your sheet's definition, one-offs removed). "
      "Your growth and margin cases, year-30 targets, capex / D&A / working-capital paths and WACC inputs stay yours unless an override with a "
@@ -128,13 +132,13 @@ GLOSSARY = [
      "same issue are not stacked, so nothing is counted twice."),
     ("Engine", "The independent Expanse model: 30 explicit years (anchors at years 1, 5, 10, 15; years 16–30 fade growth to the terminal rate "
      "with reinvestment at the terminal return on capital), then a terminal value. Its 5y / 10y returns use an exit that blends the DCF value "
-     "with today's market multiple; its long-run return uses the pure DCF. A cross-check, not the decision."),
+     "with today's market multiple; its long-run return uses the pure DCF. The independent cross-check: 20% of the decision blend."),
     ("5y return", "Expected annual return over the next 5 years in EUR, buying at today's price, probability-weighted over the "
      "Conservative / Base / Optimistic cases (25 / 50 / 25)."),
     ("Long-run return (LR)", "The annual return the whole cash-flow stream earns at today's price (the discount rate at which value = price)."),
     ("Hurdle", "15% a year over 5 years: the bar for adding money."),
     ("Value / upside", "What the model says one share is worth today, and how far that is above (or below) the price."),
-    ("Buy below (15%)", "The price at which your model would return 15% a year over 5 years."),
+    ("Buy below (15%)", "The price at which the decision blend would return 15% a year over 5 years (each view also shows its own)."),
     ("P(>15%)", "Share of Monte-Carlo simulations (varying the case positions) in which the 5y return beats 15%."),
     ("Q (quality)", "Quality score 0–100 from the 9-factor framework (growth runway, durability, moat, margins & FCF, economic spread, "
      "dependencies, capital allocation, governance, balance sheet)."),
@@ -183,3 +187,96 @@ def action_bar(items: list[tuple], title: str | None = None, pre: str = "") -> s
 
 def help_text(s: str) -> str:
     return f"<p class='help'>{s}</p>"
+
+
+# ------------------------------------------------------------------ the three valuation views (2026-12-22)
+
+def _blend_w() -> dict:
+    try:
+        from .blend import rule
+        return rule()
+    except Exception:  # noqa: BLE001
+        return {"weights": {"owner": 0.4, "cio": 0.4, "engine": 0.2}, "single": {"decision": 0.8, "engine": 0.2}, "low_factor": 0.5, "pctl_line": 0.9}
+
+
+def views_rows(owner: str = "your") -> list[tuple[str, str, str, str, str]]:
+    """(view, what it is, how it is built, good at / weak at, weight) — one source for every page. owner: 'your' or 'You''"""
+    R = _blend_w()
+    W, S = R["weights"], R["single"]
+    you = "your" if owner == "your" else "You'"
+    return [
+        ("your model" if owner != "your" else "Your model (You)",
+         f"{you.capitalize()} own DCF from the Google sheet, rolled to today's facts (price, shares, debt, cash, latest base year).",
+         f"{you.capitalize()} structure: 30 years of growth × margin (40 years of reinvestment × return for serial acquirers), "
+         "Conservative / Base / Optimistic cases weighted 25 / 50 / 25. Judgement inputs are kept unless a dated ruling changes them.",
+         "Good at: knowledge of the business and its runway. Weak at: it can lean optimistic on growth and margins.",
+         f"{W['owner']:.0%}"),
+        ("CIO view",
+         f"{you.capitalize()} model with every proposal from the red team, the bull case and the evidence applied together.",
+         "Same structure and cases; only the inputs the evidence disputes change (e.g. a starting margin, a growth path, capex). "
+         "Alternatives for the same issue are not stacked. With no proposals it equals the model and its weight moves there.",
+         "Good at: correcting inputs the evidence disagrees with. Weak at: only as good as the proposals; read-only until accepted.",
+         f"{W['cio']:.0%}"),
+        ("Engine",
+         "An independent Expanse DCF built from filings, with its own rules.",
+         "30 explicit years then a terminal value, calibrated discount-rate bands by currency, stock pay always a cost; its 5-year "
+         "exit blends the DCF value with today's market multiple.",
+         "Good at: mechanical, consistent across names, independent of both other views. Weak at: generic; knows less about the business.",
+         f"{W['engine']:.0%}"),
+    ]
+
+
+def views_blend_line(owner: str = "your") -> str:
+    R = _blend_w()
+    S = R["single"]
+    return (f"<b>How they combine:</b> the decision number is the blend of the three for each name. Financials with one fitted model "
+            f"(bank, broker, holding company) use {S['decision']:.0%} that model / {S['engine']:.0%} engine. A view's weight is "
+            f"{'halved' if abs(R['low_factor'] - 0.5) < 1e-9 else 'multiplied by ' + str(R['low_factor'])} when its confidence is low, "
+            f"and a view whose Base case needs revenue growth above the {R['pctl_line']:.0%} percentile of what peers achieved counts one "
+            "confidence level lower. A view is removed only with a written, dated ruling. <b>The blend decides</b> the ranking, the verdict "
+            "(Review under 10%, Add at or below the buy price), the buy price (the price at which the blend returns 15% a year), the next "
+            "euro and the switch rule. All three views stay visible, so disagreement is never hidden. Speculative names are decided by their "
+            "scenario model, not by any DCF.")
+
+
+def views_box(owner: str = "your", open_: bool = False, example: str | None = None, pre: str = "", title: str = "What the three views are") -> str:
+    rows = "".join(f"<tr><td><b>{esc(v)}</b></td><td class='small'>{esc(a)}</td><td class='small'>{esc(b)}</td><td class='small'>{esc(c)}</td>"
+                   f"<td class='n'><b>{esc(w)}</b></td></tr>" for v, a, b, c, w in views_rows(owner))
+    long = ("<details class='adv'><summary>Why they disagree, and an example</summary><div class='small'>"
+            "<p>Every company page splits the gap between the engine and your model into three parts: the <b>discount rate</b> (the engine "
+            "uses calibrated bands, the sheet its own WACC), the <b>exit method</b> (the engine's 5-year exit blends in today's market multiple; "
+            "the sheet converges to its own DCF value) and the <b>business forecast</b> (growth, margins, reinvestment). Only the last is a real "
+            "disagreement about the company; the other two are method. Where the engine uses a different method altogether (holding company "
+            "NAV, bank, broker, lending, store roll-out) the spread is method against method and is labelled so.</p>"
+            + (f"<p>{example}</p>" if example else "")
+            + f"<p>Full rules: <a href='{pre}framework.html#4-valuation-three-views-of-the-same-company'>Investing framework §4</a>.</p></div></details>")
+    head = ("<thead><tr><th>View</th><th>What it is</th><th>How it is built</th><th>Good at / weak at</th><th class='n'>Weight</th></tr></thead>")
+    return (f"<details class='adv views-box'{' open' if open_ else ''}><summary><b>{esc(title)}</b> <span class='small mut'>· You 40 / CIO 40 / Engine 20</span></summary>"
+            f"<div class='tw'><table>{head}<tbody>{rows}</tbody></table></div><p class='small'>{views_blend_line(owner)}</p>{long}</details>")
+
+
+def views_example() -> str | None:
+    """Worked example from the live runs (EXMP if present, else the name with the widest like-for-like spread)."""
+    try:
+        from . import ui
+        from .blend import blend
+        for t in ("EXMP", "EXMP"):
+            u, e, _, _ = ui.latest_runs(t)
+            if not u:
+                continue
+            B = blend(t, u, e)
+            vs = B.get("views") or {}
+            if B.get("r5") is None or "owner" not in vs:
+                continue
+            parts = ", ".join(f"{ {'owner': 'You', 'cio': 'CIO view', 'engine': 'engine'}.get(k, k)} {vs[k]['r5'] * 100:.1f}% ({B['weights'][k] * 100:.0f}%)"
+                              for k in ("owner", "cio", "engine") if k in B["weights"])
+            notes = ("; " + "; ".join(B.get("notes") or [])) if B.get("notes") else ""
+            lift = ""
+            if "cio" in vs and "owner" in vs:
+                d = (B["r5"] - vs["cio"]["r5"]) * 100
+                lift = (f" Each view moves the decision number only in proportion to its weight: here your {vs['owner']['r5'] * 100:.1f}% "
+                        f"lifts the blend {d:+.1f} pts against the CIO view alone, which is why the open items on that view matter.")
+            return (f"<b>Example, {t}</b> (latest run): {parts} → blend <b>{B['r5'] * 100:.1f}%</b> a year over 5 years{esc(notes)}.{lift}")
+    except Exception:  # noqa: BLE001
+        return None
+    return None

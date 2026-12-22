@@ -448,6 +448,17 @@ def cmd_corner(args):
 
 
 def cmd_news(args):
+    if getattr(args, "audit", False):
+        from .news import audit
+        a = audit()
+        print(f"news audit (cached feed, no fetch): {a['raw']} raw items")
+        print(f"  before: High {a['before'].get('High', 0)} · Medium {a['before'].get('Medium', 0)} · noise {a['before'].get('Noise', 0)}")
+        print(f"  after : High {a['after'].get('High', 0)} · Medium {a['after'].get('Medium', 0)} · noise {a['after'].get('Noise', 0)} (items)")
+        print(f"  events: {a['events']} (High {a['events_high']} · Medium {a['events_medium']}) after grouping by ticker + event type ± 3 days")
+        print(f"  High resting only on an aggregator: {len(a['high_from_aggregator_only'])} · analyst items labelled M&A: {len(a['analyst_as_mna'])}")
+        for t, ti in a["high_from_aggregator_only"] + a["analyst_as_mna"]:
+            print(f"    CLASSIFIER BUG {t}: {ti}")
+        return
     from .news import fetch
     d = fetch(force=args.force, tickers=[company_dir(t).name for t in args.tickers] or None)
     from collections import Counter
@@ -951,7 +962,8 @@ def main(argv=None):
     s.add_argument("month", nargs="?"); s.set_defaults(fn=cmd_corner)
     s = sp.add_parser("news", help="latest meaningful news per name (SEC filings, company releases, filtered headlines)")
     s.add_argument("--force", action="store_true"); s.add_argument("-n", type=int, default=20)
-    s.add_argument("--tickers", nargs="+", default=[], help="refresh only these names (others kept)"); s.set_defaults(fn=cmd_news)
+    s.add_argument("--tickers", nargs="+", default=[], help="refresh only these names (others kept)")
+    s.add_argument("--audit", action="store_true", help="rerun the labelling rules on the cached feed: before / after counts (no fetch)"); s.set_defaults(fn=cmd_news)
     s = sp.add_parser("backup", help="GitHub backup: --status | --install | --uninstall | --now | --tag 2026Q4")
     s.add_argument("--install", action="store_true"); s.add_argument("--uninstall", action="store_true")
     s.add_argument("--now", action="store_true"); s.add_argument("--tag"); s.add_argument("--status", action="store_true")

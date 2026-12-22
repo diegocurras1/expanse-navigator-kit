@@ -253,9 +253,10 @@ def apply_overrides(d: dict, ovs: list[dict]) -> dict:
             # overrides, so it also hits explicit growth/margin paths (engine-built cross-checks). organic = the serial
             # structure's organic growth of the acquired base. Stress scenarios only (2026-12-17, AI disruption).
             what = k.split(".", 1)[1]
-            if what not in ("growth", "margin", "organic"):
+            if what not in ("growth", "margin", "organic", "rr", "roic"):
                 raise KeyError(f"unknown stress key {k}")
-            d.setdefault("_stress", {})[what] = val if isinstance(val, dict) else {"add": float(val), "ramp": 1}
+            # shocks on the same channel ADD (a CIO proposal's stress.growth + a portfolio stress scenario, 2026-12-22)
+            d.setdefault("_stress", []).append((what, val if isinstance(val, dict) else {"add": float(val), "ramp": 1}))
         elif k.startswith("shift."):
             what = k.split(".", 1)[1]
             table = {"growth": "growth_cases", "margin": "margin_cases", "rr": "rr_cases", "roic": "roic_cases"}[what]
@@ -444,7 +445,8 @@ class Model:
                 else:
                     tab[c] = new
         # stress.<growth|margin|organic> (stress scenarios only): permanent shock phased in over `ramp` years
-        for what, s in (d.get("_stress") or {}).items():
+        st_ = d.get("_stress") or []
+        for what, s in (st_.items() if isinstance(st_, dict) else st_):
             n = max(int(s.get("ramp", 1)), 1)
             # years: the shock applies only in years 1..years (a one-off LEVEL loss, /event 2026-12-21); default = permanent
             yrs_ = int(s["years"]) if s.get("years") else None
@@ -457,6 +459,11 @@ class Model:
                     self.tables[c] = (g + sh_(len(g)), m) if i == 0 else (g, m + sh_(len(m)))
             elif self.layout == "serial" and what == "organic":
                 self.g_org = self.g_org + sh_(len(self.g_org))
+            elif self.layout == "serial" and what in ("rr", "roic"):
+                # stressed blend (2026-12-22): applied after path overrides so a re-anchored CIO path keeps the shock
+                tab = self.rr_tab if what == "rr" else self.ro_tab
+                for c in list(tab):
+                    tab[c] = tab[c] + sh_(len(tab[c]))
             # other combinations: not this structure's channel (the caller maps the shock per structure)
 
     def capex_for(self, A: np.ndarray) -> np.ndarray:

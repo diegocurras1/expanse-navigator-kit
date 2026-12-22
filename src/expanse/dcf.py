@@ -98,6 +98,43 @@ class Drivers:
     premium: float = 0.0
 
 
+# ------------------------------------------------------------------ in-memory stress (portfolio stress on the engine view)
+# Set only by `stressed()` (extras.stress, 2026-12-22): every resolve_drivers call inside the block gets these shocks on
+# the RESOLVED per-year paths of every scenario. Keys: growth_first = (add, years) one-off growth loss in years 1..years;
+# growth / margin = {add, ramp} permanent shock phased in over `ramp` years. Never used by a normal run.
+_STRESS: dict = {}
+
+
+class stressed:
+    def __init__(self, **kw):
+        self.kw = {k: v for k, v in kw.items() if v}
+
+    def __enter__(self):
+        _STRESS.clear()
+        _STRESS.update(self.kw)
+        return self
+
+    def __exit__(self, *exc):
+        _STRESS.clear()
+        return False
+
+
+def _apply_stress(dr: "Drivers") -> "Drivers":
+    if not _STRESS:
+        return dr
+    yrs = np.arange(1, H + 1)
+    gf = _STRESS.get("growth_first")
+    if gf:
+        add, n = gf
+        dr.organic_growth = dr.organic_growth + np.where(yrs <= int(n), float(add), 0.0)
+    for k, attr in (("growth", "organic_growth"), ("margin", "ebit_margin")):
+        s = _STRESS.get(k)
+        if s:
+            ramp = max(int(s.get("ramp", 1)), 1)
+            setattr(dr, attr, getattr(dr, attr) + float(s["add"]) * np.minimum(yrs / ramp, 1.0))
+    return dr
+
+
 def resolve_drivers(a: Assumptions, scenario: str = "base") -> Drivers:
     d = a.drivers
     sc = a.scenarios[scenario]
@@ -128,7 +165,7 @@ def resolve_drivers(a: Assumptions, scenario: str = "base") -> Drivers:
         ag = fade_to(ag, 0.0)
     if a.embedded_lending is not None and not has_long_anchor(a.embedded_lending.credit_book_growth, ov.get("credit_book_growth")):
         variant["credit_book_growth"] = fade_to(variant["credit_book_growth"], tg)
-    return Drivers(
+    return _apply_stress(Drivers(
         organic_growth=og,
         acquired_growth=ag,
         ebit_margin=g("ebit_margin"),
@@ -147,7 +184,7 @@ def resolve_drivers(a: Assumptions, scenario: str = "base") -> Drivers:
         terminal_growth=tg,
         ronic=a.terminal.ronic.value,
         premium=a.exit.net_premium() + sc.premium_shift,
-    )
+    ))
 
 
 def project(a: Assumptions, dr: Drivers, n: int = 1) -> dict[str, np.ndarray]:

@@ -55,8 +55,8 @@ abbr.gt{text-decoration:underline dotted;text-underline-offset:3px;cursor:help}
 
 # plain-English definitions shown on first use per page (hover on desktop, tap on phone)
 TIPS = {
-    "CIO view": "Your model with the CIO's proposed changes applied together. It is read-only until you ask for a change.",
-    "your model": "Your own DCF (Google sheet) rolled to today's facts: price, shares, debt, cash, latest base year. Your judgement inputs are kept.",
+    "CIO view": "Your model with the CIO's proposed changes applied together (read-only until you ask for a change): 40% of the decision blend.",
+    "your model": "Your own DCF (Google sheet) rolled to today's facts: price, shares, debt, cash, latest base year. Your judgement inputs are kept. 40% of the decision blend.",
     "Expanse-built model": "No sheet tab exists, so Expanse built the inputs in your model's structure (30-year growth × margin).",
     "decision number": "The one return we decide on: the blended return (You 40 / CIO 40 / Engine 20, confidence-weighted); for speculative names the scenario model.",
     "blended return": "You 40% + CIO view 40% + Engine 20% (80/20 when only one decision model exists), each view's weight halved if its confidence is low. A view whose Base case needs growth above the 90th percentile of peers counts as one confidence level lower. Rule since 2026-12-22.",
@@ -72,7 +72,7 @@ TIPS = {
     "what the price implies": "The growth the share price needs (reverse DCF): compare it with what the company has delivered.",
     "confidence": "How much to trust the model: data quality, how much value sits far in the future, how forecastable the drivers are.",
     # added 2026-12-22 (Holdings, Speculative, Quality pages)
-    "engine": "An independent Expanse model with its own structure and exit multiple. A cross-check, never the decision number.",
+    "engine": "An independent Expanse DCF with its own structure, discount-rate bands and exit multiple: the cross-check, 20% of the decision blend.",
     "P(>15%)": "The chance the 5-year return beats 15% a year, from a simulation over the model's scenarios.",
     "Q": "Quality score 0–100 from nine factors. It measures the business, not the price.",
     "upside": "Model value per share ÷ today's price − 1.",

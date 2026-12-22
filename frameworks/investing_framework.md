@@ -177,13 +177,13 @@ the blend of the three** (ruled 2026-12-22):
   of similar US companies (size and trailing growth) that actually achieved it over 5 and 10 years (SEC data from 2009,
   `expanse baserates T`). Common / plausible / demanding / rare. Evidence for the debate, never an input.
 
-### 4.2 CIO view
+### 4.2 CIO view (40% of the blend)
 Your model with **every proposal applied together**. Where two proposals are alternatives for the same issue, only the
 preferred one is applied, so nothing is counted twice. "=" means there are no proposals and the view equals your model;
 the DCF tab then says why ("CIO audit <date>: no change proposed — …" or "every proposal decided"). Every name was
 audited for the unified model on 2026-12-10; older engine-only rulings (exit premiums, history weight) do not carry over.
 
-### 4.3 Expanse engine: the independent cross-check
+### 4.3 Expanse engine: the independent cross-check (20% of the blend)
 - **30 explicit years:** anchors at years 1, 5, 10 and 15. Years 16–30 fade growth to the terminal rate and reinvest at
   the terminal return on capital. Terminal value from year 31.
 - **Owner free cash flow:** NOPAT + D&A − maintenance capex − growth capex − acquisitions − Δworking capital −
@@ -397,7 +397,12 @@ older Overview until the next /refresh or /earnings writes one.
 - **Portfolio stress tests** (in-memory, never written into models): AI capex pause, USD −10%, recession with
   de-rating, a LatAm shock, rates +1 point, and AI disruption (permanent moat erosion: growth and margin cut by an
   exposure tier per name, phased in over 5 years; serial acquirers take it as organic growth; downside only; tiers in
-  `portfolio/ai_exposure.yaml`). Each shows the value move by sleeve and by name.
+  `portfolio/ai_exposure.yaml`), plus a **Combined** case (recession + AI capex pause + USD −10% in one pass: shocks on the
+  same input add; rates +1 is left out because the recession already carries +0.75 pt). Each shows the value move by sleeve
+  and by name. **Stressed blend (2026-12-22):** every scenario also runs on the CIO view and the independent engine, and
+  each name's three stressed 5y returns are blended with its decision-blend weights; that is the stress headline (the
+  decision number), with your model beside it. Value moves are on your model. Shocks are applied after every
+  accepted path ruling, so a re-anchored growth path cannot cancel them.
 - **Concentration** is reported through the top-5 and top-10 weights and the effective number of names.
 - **Confidence caps:** private names start at low confidence; wide model dispersion caps confidence at medium;
   governance events (e.g. a material weakness) lower governance and confidence.
@@ -409,11 +414,11 @@ older Overview until the next /refresh or /earnings writes one.
 |---|---|
 | Your model / unified DCF | Your Google-Sheet DCF with today's facts; 40% of the decision blend |
 | Decision blend | You 40 / CIO 40 / Engine 20, confidence-weighted; decides ranking, verdicts, buy price (since 2026-12-22) |
-| CIO view | your model with every CIO proposal applied together |
-| Engine | the independent 30-year Expanse DCF; a cross-check |
+| CIO view | your model with every CIO proposal applied together; 40% of the decision blend |
+| Engine | the independent 30-year Expanse DCF; the cross-check, 20% of the decision blend |
 | 5y return | expected annual EUR return over 5 years, buying today and exiting at model value, probability-weighted 25/50/25 |
 | Long-run return | the discount rate at which value equals today's price |
-| Buy below (15%) | the price at which the 5-year return equals 15% |
+| Buy below (15%) | the price at which the 5-year return equals 15% (the decision buy price uses the blend) |
 | Q | quality score 0–100 from the 9 factors |
 | Confidence | how far the model can be trusted (data, distance of value in time, unobservable drivers) |
 | Sleeve | core / satellite / speculative; the system suggests, your label wins |
