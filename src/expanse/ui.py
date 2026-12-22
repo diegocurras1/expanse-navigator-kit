@@ -314,8 +314,12 @@ function colInit(){document.querySelectorAll('table.colsel').forEach(t=>{const i
  const hs=[...t.tHead.rows[0].cells].map(c=>c.textContent.trim());const key='xf-cols3-'+location.pathname+'#'+id;
  let off;try{off=JSON.parse(localStorage.getItem(key))}catch(e){off=null}if(!Array.isArray(off))off=(document.body.classList.contains('reader')&&COL_DEFAULT_OFF[id+'_r'])||COL_DEFAULT_OFF[id]||[];
  const apply=()=>{hs.forEach((h,i)=>{const hide=off.includes(h);[...t.rows].forEach(r=>{if(r.cells[i])r.cells[i].style.display=hide?'none':''})});
-  bar.innerHTML='<span class="small mut">Columns:</span> '+hs.map((h,i)=>h&&h!=='Ticker'?`<span class="chip ${off.includes(h)?'off':''}" data-i="${i}">${h.replace(/</g,'&lt;')}${off.includes(h)?' +':' ×'}</span>`:'').join('')+
-   ` <span class="chip rst" title="reset columns and row order">reset</span> <span class="small mut" style="margin-left:6px">drag rows to reorder</span>`;
+  // phones (2026-12-22): one "Columns" button; the count is what is really on screen (the mobile CSS hides .hm columns)
+  const ph=matchMedia('(max-width:760px)').matches;const hc=t.tHead.rows[0].cells;
+  const shown=hs.filter((h,i)=>h&&!off.includes(h)&&!(ph&&hc[i]&&hc[i].classList.contains('hm'))).length,tot=hs.filter(h=>h).length;
+  const chips=hs.map((h,i)=>h&&h!=='Ticker'?`<span class="chip ${off.includes(h)?'off':''}${ph&&hc[i]&&hc[i].classList.contains('hm')?' mhid':''}" data-i="${i}"${ph&&hc[i]&&hc[i].classList.contains('hm')?' title="hidden on phones to fit the screen"':''}>${h.replace(/</g,'&lt;')}${off.includes(h)?' +':' ×'}</span>`:'').join('');
+  bar.innerHTML=(ph?`<button class="colbtn" onclick="this.parentElement.classList.toggle('open')">Columns · ${shown} of ${tot} shown ▾</button><div class="colpop">`:'<span class="small mut">Columns:</span> ')+chips+
+   ` <span class="chip rst" title="reset columns and row order">reset</span>`+(ph?`<div class="small mut" style="margin-top:4px">Greyed = hidden on phones to fit the screen; turn the phone sideways or open on a computer for every column.</div></div>`:` <span class="small mut" style="margin-left:6px">drag rows to reorder</span>`);
   bar.querySelectorAll('.chip[data-i]').forEach(c=>c.onclick=()=>{const h=hs[+c.dataset.i];off=off.includes(h)?off.filter(x=>x!==h):[...off,h];localStorage.setItem(key,JSON.stringify(off));apply()});
   bar.querySelector('.rst').onclick=()=>{localStorage.removeItem(key);localStorage.removeItem('xf-rows-'+location.pathname+'#'+id);location.reload()}};
  apply();rowDrag(t)})}
@@ -651,8 +655,8 @@ READER_GROUPS = [
 ]
 NAV_MORE: list = []
 # phone bottom tab bar (≤760px; replaces the ☰ button). The last tab opens the full menu (every page, Log out).
-TABS_PRIVATE = [("index.html", "Portfolio", "▦"), ("speculative.html", "Specul.", "◈"), ("watchlist.html", "Watch", "◎"), ("monitors.html", "Monitors", "◉")]
-TABS_READER = [("index.html", "Portfolio", "▦"), ("speculative.html", "Specul.", "◈"), ("watchlist.html", "Watch", "◎"), ("models.html", "Models", "∑"),
+TABS_PRIVATE = [("index.html", "Portfolio", "▦"), ("speculative.html", "Specs", "◈"), ("watchlist.html", "Watchlist", "◎"), ("monitors.html", "Monitors", "◉")]
+TABS_READER = [("index.html", "Portfolio", "▦"), ("speculative.html", "Specs", "◈"), ("watchlist.html", "Watchlist", "◎"), ("models.html", "DCFs", "∑"),
                ("quality.html", "Quality", "★")]       # You 2026-12-21: Watch added, Models and Quality kept (6 tabs incl. Menu)
 
 
@@ -768,7 +772,7 @@ def _page(title: str, body: str, active: str = "", depth: int = 0) -> str:
                "location.href=(window.EF_PRE||'')+'index.html';return false\" title='forget the password on this device'><i>⎋</i><span>Log out</span></a>" if READER else "")
             + f"</nav><div class='sfoot small mut'>{'edition built' if READER else 'built'} {built}</div></aside>"
             f"<div class='wrap'><header class='top'><button class='hamb' onclick=\"document.documentElement.classList.toggle('sideopen')\" title='menu'>☰</button>"
-            f"<div class='gsearch'><input id='gq' placeholder='Search holdings and watchlist…  (press / )' autocomplete='off' "
+            f"<div class='gsearch'><input id='gq' placeholder='Search…' title='Search holdings and watchlist (press /)' aria-label='Search holdings and watchlist' autocomplete='off' "
             f"oninput='gsSearch(this.value)' onkeydown='gsKey(event)' onfocus='gsSearch(this.value)'><div id='gres' class='gres'></div></div>"
             f"<span class='sp'></span>"
             + ("" if READER else f"<span class='srv' id='srvBar'><button onclick='jobsToggle()' id='jobsBtn' title='Background jobs started from the buttons: status and live log'>Jobs</button></span>")
@@ -1441,6 +1445,73 @@ CSS += _PCSS
 JS += _PJS
 from .ui_sections import CSS as _SCSS, JS as _SJS  # noqa: E402  section pages (Muse G–J, 2026-12-22)
 CSS += _SCSS
+# ------------------------------------------------------------------ phones, last so it wins (Muse mobile review 2026-12-22)
+CSS += """
+.mobonly{display:none}.rb-s{display:none}.mdl{display:none}
+@media(max-width:760px){
+ .mobonly{display:block}
+ /* sticky first column: ticker (+ sleeve) only, at most ~40% of the screen; name and sector tag go */
+ table.hold td:first-child,table.hold th:first-child{max-width:38vw;width:auto;white-space:normal}
+ table.mt td.sticky,table.mt th.sticky{min-width:84px;max-width:34vw;white-space:nowrap!important}
+ table.hold td:first-child .hm,table.hold td:first-child>.small.mut,table.mt td.sticky>.small,table.mt td.sticky>span.small{display:none}
+ table.hold td:first-child{white-space:nowrap}
+ table.mt th{white-space:normal}table.mt td{white-space:nowrap}table.mt td:nth-child(6) .small{white-space:normal;min-width:110px;font-size:11px}
+ table.mt td:nth-child(2) .dl{padding:2px 6px;font-size:12px}
+ table.mt td:nth-child(5) small{display:block;font-size:10.5px}table.mt td:nth-child(5){padding-left:4px;padding-right:6px}
+ table.mt tr{display:table-row}table.mt td:nth-child(2),table.mt th:nth-child(2){width:1%}
+ /* numbers never break inside a cell */
+ table.hold td.n,table.hold td.n *,table.pt td.n,td.n b{white-space:nowrap}
+ table.pt td:first-child b{font-size:13px}
+ /* DCF table on phones: name, decision 5y, spread, signal; the rest in the row detail / on a computer */
+ table.mt .mdl{display:block;font-size:12px;font-weight:600}
+ table.mt th:nth-child(2),table.mt td:nth-child(2),table.mt th:nth-child(3),table.mt td:nth-child(3),table.mt th:nth-child(4),table.mt td:nth-child(4),table.mt th:nth-child(7),table.mt td:nth-child(7),
+ table.mt th:nth-child(8),table.mt td:nth-child(8),table.mt th:nth-child(9),table.mt td:nth-child(9){display:none}
+ table.mt tr.det td{display:table-cell!important}
+ table.mt .vband{min-width:90px}
+ /* horizontal scroll hint where tables remain */
+ .tw{background:linear-gradient(to right,var(--panel) 30%,transparent),linear-gradient(to left,var(--panel) 30%,transparent) right,
+   radial-gradient(farthest-side at 100% 50%,rgba(0,0,0,.45),transparent) right;background-repeat:no-repeat;
+   background-size:40px 100%,40px 100%,14px 100%;background-attachment:local,local,scroll;scrollbar-width:thin}
+ .tw::-webkit-scrollbar{height:4px}.tw::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
+ /* columns: one button */
+ .colbar{display:block}.colbtn{background:var(--panel2);border:1px solid var(--line);color:var(--fg);border-radius:8px;padding:7px 12px;font:inherit;font-size:13px}
+ .colbar .colpop{display:none;margin-top:6px}.colbar.open .colpop{display:flex;flex-wrap:wrap;gap:6px}.colbar .chip.mhid{opacity:.45}
+ /* KPI grids: compact, never an orphan (odd count -> the last card spans the row) */
+ .kstrip,.kstrip.k5,.kstrip.k6,.grid.g4{grid-template-columns:1fr 1fr!important;gap:8px}
+ .kstrip>.card:last-child:nth-child(odd),.grid.g4>.card:last-child:nth-child(odd){grid-column:1/-1}
+ .kstrip.k6{grid-template-columns:1fr 1fr 1fr!important}.kstrip.k6>.card:last-child:nth-child(odd){grid-column:auto}
+ .kstrip .card,.grid.g4>.card{padding:9px 10px}.kstrip .v{font-size:19px}.kstrip .s{font-size:11px;line-height:1.3}.kstrip .l{font-size:9.5px}
+ /* Performance: period column wide enough, footnotes out of the cell, periods in one scrollable row */
+ table.pt td:first-child{min-width:44px;white-space:nowrap}table.pt .pnote{display:none}
+ table.pt th:nth-child(3),table.pt td:nth-child(3),table.pt th:nth-child(5),table.pt td:nth-child(5){display:none}
+ table.pt td,table.pt th{padding:7px 5px}
+ .ptab#pfSeg{flex-wrap:nowrap;overflow-x:auto;max-width:100%}.ptab#pfSeg button{flex:0 0 auto;padding:6px 11px}
+ /* News: long pills wrap; no line wider than the phone */
+ .ev .pill,.ev .bd span,.abd{white-space:normal!important;overflow-wrap:anywhere;max-width:100%}
+ .ev .et{min-width:0}.chipbar input{min-width:0;max-width:none;flex:1 1 100%}
+ /* News / Monitors: KPI strip as one compact line of numbers */
+ .kstrip.k5 .card .s,.kstrip.k6 .card .s{display:none}.kstrip.k5,.kstrip.k6{grid-template-columns:repeat(3,1fr)!important}
+ .kstrip.k5>.card:last-child:nth-child(odd),.kstrip.k6>.card:last-child:nth-child(odd){grid-column:auto}
+ .kstrip.k5 .v,.kstrip.k6 .v{font-size:17px}.kstrip.k5 .card,.kstrip.k6 .card{padding:7px 8px}
+ .chipbar{flex-wrap:nowrap;overflow-x:auto}.chipbar button{flex:0 0 auto}.chipbar select{flex:0 0 auto}.chipbar{flex-wrap:wrap}
+ .sgrid2{grid-template-columns:minmax(0,1fr)!important}.sgrid2>*{min-width:0}
+ main,main>*{min-width:0;max-width:100%}main{overflow-wrap:anywhere}
+ /* Monitors: chevron on accordions, gated label inline */
+ details.mg>summary::after{content:'▾';margin-left:auto;color:var(--mut)}details.mg[open]>summary::after{content:'▴'}
+ details.mg .gs{min-width:0;flex-basis:100%;order:5}
+ /* Quality cards: lateral padding */
+ table.heat.cards tr,table.cards tr{padding:8px 12px}
+ /* reader banner: the short line on phones */
+ .rbanner .rb-l{display:none}.rbanner .rb-s{display:inline}.rbanner.open .rb-l{display:inline}.rbanner.open .rb-s{display:none}
+ /* header: search fills, theme button a real tap target; tab bar labels and a clear active state */
+ .gsearch{flex:1;min-width:0}.gsearch input{width:100%}header.top .tbtn{min-width:44px;min-height:44px}
+ .tabbar a.on{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--fg);font-weight:650}
+ .tabbar a.on::before{content:'';position:absolute;top:0;left:22%;right:22%;height:2px;border-radius:2px;background:var(--acc)}.tabbar a{position:relative}
+ /* stress bars: every other axis label */
+ .ax span:nth-child(even){visibility:hidden}.ax{font-size:10px}
+}
+
+"""
 JS += _SJS
 
 

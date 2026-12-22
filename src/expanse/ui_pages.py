@@ -136,7 +136,8 @@ function pfContrib(k){const P=window.PF,c=(P.contrib||{})[k];const el1=document.
  el2.innerHTML=dn.map(x=>bar(x[0],x[1])).join('')+bar('Other',oth)+ax+`<div class="kvr"><span>Listed detractors</span><b class="x-b">${(sd*100).toFixed(2)}pp</b></div>`;
  const f=v=>(v>0?'+':'')+(v*100).toFixed(2);rc.innerHTML=`<span class="chipx">Contributors <b>${f(su)}</b></span>+<span class="chipx">Detractors <b>${f(sd)}</b></span>+<span class="chipx">Other (unlisted names${P.reader?', incl. names sold':''}) <b>${f(oth)}</b></span>=<span class="chipx">${P.windows[k].label} <b>${f(tot)}%</b></span>`;
  document.querySelectorAll('.pfCL').forEach(x=>x.textContent=P.windows[k].label)}
-onReady(()=>{if(window.PF)pfSel(window.PF.default||'YTD');if(document.getElementById('mt'))mtApply();if(document.getElementById('wlQ'))wlApply();if(window.BD)bdSel(window.BD.default)});
+onReady(()=>{if(matchMedia('(max-width:760px)').matches&&!/guide\.html/.test(location.pathname))document.querySelectorAll('details.views-box[open],details.mobclose[open]').forEach(d=>d.removeAttribute('open'));
+ if(window.PF)pfSel(window.PF.default||'YTD');if(document.getElementById('mt'))mtApply();if(document.getElementById('wlQ'))wlApply();if(window.BD)bdSel(window.BD.default)});
 function bdSel(k){const B=window.BD;if(!B)return;window.BDK=k;document.querySelectorAll('.bcard').forEach(c=>c.classList.toggle('sel',c.dataset.b===k));
  document.querySelectorAll('#bdScatter circle[data-b]').forEach(c=>c.setAttribute('stroke-width',c.dataset.b===k?3:1.2));bdDonut();bdTable()}
 function bdPart(p,btn){window.BDP=p;document.querySelectorAll('#bdP button').forEach(x=>x.classList.toggle('on',x===btn));bdDonut()}
@@ -636,8 +637,8 @@ def build_perf(D: dict) -> str:
         P0, S, N = (w["portfolio_ann"], w["sp_ann"], w["nq_ann"]) if ann else (w["portfolio"], w["sp"], w["nq"])
         u = " /yr" if ann else ""
         cum = f"<div class='small mut'>{f(w['portfolio'])} cum.</div>" if ann else ""
-        rows.append(f"<tr data-k='{k}' class='{'bt' if k in ('3Y', '5Y') else ''}' onclick=\"pfSel('{k}')\"><td><b>{_esc(w['label'])}</b>"
-                    + (f"<div class='small mut'>{_esc(w['note'])}</div>" if w.get("note") else "") + "</td>"
+        rows.append(f"<tr data-k='{k}' class='{'bt' if k in ('3Y', '5Y') else ''}' onclick=\"pfSel('{k}')\"><td><b>{_esc(k)}</b><span class='pnote'>{_esc(w['label'][len(k):])}</span>"
+                    + (f"<div class='small mut pnote'>{_esc(w['note'])}</div>" if w.get("note") else "") + "</td>"
                     f"<td class='n'>{f(P0)}{u}{cum}</td><td class='n'>{f(S)}{u}</td><td class='n {'x-g' if P0 >= S else 'x-b'}'>{pp(P0 - S)}</td>"
                     f"<td class='n'>{f(N)}{u}</td><td class='n {'x-g' if P0 >= N else 'x-b'}'>{pp(P0 - N)}</td></tr>")
     body = [phead("Performance", f"Prices to <b>{_esc(P['as_of_prices'])}</b> · vs S&amp;P 500 and Nasdaq-100, both total return · EUR · You", stance),
@@ -647,6 +648,8 @@ def build_perf(D: dict) -> str:
             "<div class='ptab' id='pfSeg'>" + "".join(f"<button data-k='{k}' onclick=\"pfSel('{k}')\">{k}</button>" for k in W) + "</div></div>"
             "<div class='tw'><table class='pt' id='pfT'><thead><tr><th>Period</th><th class='n'>Portfolio</th><th class='n'>S&amp;P 500</th><th class='n'>vs S&amp;P</th>"
             f"<th class='n'>Nasdaq-100</th><th class='n'>vs Nasdaq</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>"
+            "<p class='small mut mobonly'>On a phone the table shows the gap to each index; the index returns are in the cards above. Windows starting before " + _esc(P['backtest_before']) + " are back-tests of today's weights; "
+            + "; ".join(f"{_esc(k)}: {_esc(w['note'].split(' · ')[-1])}" for k, w in W.items() if w.get('coverage', 1) < 0.99) + ".</p>"
             "<p class='small mut'>Excess in percentage points against <b>both</b> indices. 3Y and 5Y are a year (cumulative below). "
             "Rows say when a window is a back-test or leaves out names listed later.</p></div>",
             "<div class='card'><h3>Growth of 100 · <span id='pfCP'></span></h3><div id='pfC'></div>"
@@ -780,7 +783,7 @@ def build_models(D: dict) -> str:
         tr.append(f"<tr class='mr' data-t='{_esc(t)}' data-k='{kind}' data-spec='{1 if m['spec'] else 0}' data-wide='{1 if (not m['spec'] and m['spread'] > WIDE) else 0}' "
                   f"data-r='{'' if m['b5'] is None else m['b5']}' data-sp='{m['spread']:.4f}' data-w='{r.get('weight') or 0 if r['held'] else 0}' data-q='{v.get('q') or 0}' "
                   f"data-s='{_esc((t + ' ' + str(r.get('name')) + ' ' + str(r.get('sector'))).lower())}' onclick='mtRow(this)' style='cursor:pointer'>"
-                  f"<td class='sticky'><b>{_esc(t)}</b> <span class='small mut'>{_esc(r.get('name'))}</span><div class='small mut'>{kind} · {_esc(r.get('sleeve'))} · {_esc(r.get('sector'))}"
+                  f"<td class='sticky'><b>{_esc(t)}</b> <a class='mdl' href='c/{_esc(t)}.html#valuation' onclick='event.stopPropagation()' title='open DCF'>DCF →</a> <span class='small mut'>{_esc(r.get('name'))}</span><div class='small mut'>{kind} · {_esc(r.get('sleeve'))} · {_esc(r.get('sector'))}"
                   + (f" · sold {_esc(sold[t])}" if t in sold else "") + "</div></td>"
                   f"<td><a class='dl' href='c/{_esc(t)}.html#valuation' onclick='event.stopPropagation()'>open DCF →</a></td>"
                   f"<td><span class='chipx{' w' if m['spec'] else ''}'>{_esc(tag)}</span></td>"
